@@ -118,9 +118,17 @@ const streamLines = async (
   }
 };
 
+// Resolves once everything already written to stdout has been handed to
+// the OS. process.exit() discards a pipe's pending writes, which silently
+// truncated large outputs (only ~6.7MB of a 105MB fixture survived); a
+// write's callback fires after every earlier write has flushed.
+const flushStdout = (): Promise<void> =>
+  new Promise((resolve) => process.stdout.write("", () => resolve()));
+
 export {
   captureStdinTo,
   captureTo,
+  flushStdout,
   linesFromEnv,
   sleep,
   stdinTranscriptPath,

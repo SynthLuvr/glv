@@ -5,6 +5,7 @@ import { isRecord, JsonObject, parseJson } from "../../glv/parse.js";
 import {
   captureStdinTo,
   captureTo,
+  flushStdout,
   linesFromEnv,
   sleep,
   stdinTranscriptPath,
@@ -449,6 +450,7 @@ const main = async (): Promise<void> => {
       : undefined,
   );
 
+  await flushStdout();
   process.exit(Number(process.env.CLAUDE_MOCK_EXIT_CODE ?? 0));
 };
 
