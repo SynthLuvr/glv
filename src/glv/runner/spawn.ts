@@ -47,6 +47,13 @@ const defaultSpawn: SpawnFn = (binary, args, opts) => {
     // process.kill(-pid) on Unix, taskkill /T /F on Windows — so the agent's
     // grandchildren (tool shells, sub-processes) are torn down too.
     killDescendants: true,
+    // Both streams are consumed by the line drains below, never
+    // result.stdout/stderr, so execa's buffering is a second unbounded
+    // copy of everything the agent prints — and past maxBuffer (100M
+    // characters) it SIGTERMs the agent and fails the run. Buffering
+    // off means iteration must start in the spawn's own tick;
+    // runProcess attaches both drains before its first await.
+    buffer: false,
   });
   const pid = proc.pid ?? -1;
 

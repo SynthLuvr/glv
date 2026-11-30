@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   captureStdinTo,
   captureTo,
+  flushStdout,
   linesFromEnv,
   sleep,
   streamLines,
@@ -238,6 +239,7 @@ const main = async (): Promise<void> => {
     await streamAndCommit(sessionId, lines, delay);
   else await streamLines(lines, delay);
 
+  await flushStdout();
   process.exit(Number(process.env.GOOSE_MOCK_EXIT_CODE ?? 0));
 };
 
