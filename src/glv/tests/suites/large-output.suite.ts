@@ -14,11 +14,10 @@ import {
 
 // A long agent run can print well over 100M characters of stream output
 // across its lifetime. The runner reads stdout line by line, but execa's
-// default output buffering kept a second copy of everything and, at its
+// default output buffering kept a second copy of everything and, past its
 // 100M-character maxBuffer, SIGTERMed the agent and failed the run with
-// "Command's stdout was larger than 100000000 characters". The mock
-// agent here prints just past that threshold; the run must still finish
-// cleanly.
+// "Command's stdout was larger than 100000000 characters". The mock agent
+// here prints just past that threshold; the run must still finish cleanly.
 
 // 21,000 lines of ~5 KB each ≈ 105M characters: past execa's default
 // maxBuffer, while each line stays small enough that the runner's
@@ -28,19 +27,16 @@ const LINE_CHARS = 5_000;
 
 const runLargeOutputSuite = (fx: FlavorFixture): void => {
   let env: IntegrationEnv;
-
-  const statuses = (events: SseEvent[]): Record<string, unknown>[] =>
-    events.filter((e) => e.event === "status").map((e) => parseSseData(e.data));
+  let fixtureDir: string;
 
   // The session has never run, so its baseline status is "idle" and the
   // first terminal status is this run's own verdict. ("running" is not
   // required: the run can settle between two status polls.)
   const terminal = (events: SseEvent[]): Record<string, unknown> | undefined =>
-    statuses(events).find(
-      (data) => data.status === "completed" || data.status === "error",
-    );
-
-  let fixtureDir: string;
+    events
+      .filter((e) => e.event === "status")
+      .map((e) => parseSseData(e.data))
+      .find((data) => data.status === "completed" || data.status === "error");
 
   beforeAll(async () => {
     // The lines file must exist before boot (the mock reads it per
@@ -87,9 +83,6 @@ const runLargeOutputSuite = (fx: FlavorFixture): void => {
       );
       expect(res.status).toBe(200);
       const verdict = terminal(await stream);
-      expect(JSON.stringify(verdict?.error ?? null)).not.toContain(
-        "was larger than",
-      );
       expect(verdict?.status).toBe("completed");
     }, 120000);
   });
