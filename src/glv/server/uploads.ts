@@ -9,9 +9,8 @@ import {
 } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { resolveDataPath } from "../db-path.js";
+import { MAX_FILE_BYTES, MAX_TOTAL_BYTES } from "../upload-limits.js";
 
-const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB per file
-const MAX_TOTAL_SIZE = 100 * 1024 * 1024; // 100 MB across all uploads
 const SESSION_MARKER = ".glv-session-id";
 
 const resolveUploadsBase = (dataDirName: string): string =>
@@ -102,15 +101,15 @@ const writeBatch = async (files: File[], dir: string): Promise<SavedUpload> => {
   const used = new Set<string>();
   const paths: string[] = [];
   for (const file of files) {
-    if (file.size > MAX_FILE_SIZE)
+    if (file.size > MAX_FILE_BYTES)
       throw new UploadError(
-        `"${file.name}" is ${formatFileSize(file.size)} — the limit is ${formatFileSize(MAX_FILE_SIZE)}.`,
+        `"${file.name}" is ${formatFileSize(file.size)} — the limit is ${formatFileSize(MAX_FILE_BYTES)}.`,
       );
 
     totalSize += file.size;
-    if (totalSize > MAX_TOTAL_SIZE)
+    if (totalSize > MAX_TOTAL_BYTES)
       throw new UploadError(
-        `Total upload size exceeds ${formatFileSize(MAX_TOTAL_SIZE)}.`,
+        `Total upload size exceeds ${formatFileSize(MAX_TOTAL_BYTES)}.`,
       );
 
     const name = uniqueName(sanitizeFilename(file.name), used);

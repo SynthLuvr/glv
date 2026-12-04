@@ -5,17 +5,19 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 import {
   authedFetch,
   type FlavorFixture,
   type IntegrationEnv,
   sleep,
+  subdirCount,
   withPage,
 } from "../harness.js";
 import { stdinTranscriptPath } from "../mock-common.js";
@@ -324,6 +326,75 @@ const runUploadSuite = (fx: FlavorFixture): void => {
         await expect(page.locator(".upload-chip")).toHaveCount(0);
       });
     });
+  });
+
+  describe("file upload — size limits", () => {
+    const MB = 1024 * 1024;
+    const ACCEPT_BYTES = 55 * MB;
+    const REJECT_BYTES = 201 * MB;
+
+    // The uploads root only appears once a batch has landed; create it so
+    // the before/after dir counts work when this describe runs alone.
+    beforeEach(() => mkdirSync(env.uploadsDir, { recursive: true }));
+
+    const formWithFile = (name: string, bytes: number): FormData => {
+      const form = new FormData();
+      form.append("prompt", "Size limit probe.");
+      form.append("working_dir", workDir);
+      form.append(
+        "uploads",
+        new File([new Uint8Array(bytes)], name, {
+          type: "application/octet-stream",
+        }),
+      );
+      return form;
+    };
+
+    it("accepts a file larger than the old 50 MB per-file limit", async () => {
+      const dirsBefore = subdirCount(env.uploadsDir);
+      const namesBefore = new Set(readdirSync(env.uploadsDir));
+
+      const res = await authedFetch(env, "/sessions", {
+        method: "POST",
+        body: formWithFile("big.bin", ACCEPT_BYTES),
+      });
+      expect(res.status).toBe(200);
+
+      expect(subdirCount(env.uploadsDir)).toBe(dirsBefore + 1);
+      const newDir = readdirSync(env.uploadsDir).find(
+        (name) => !namesBefore.has(name),
+      );
+      const savedPath = join(env.uploadsDir, newDir ?? "", "big.bin");
+      expect(statSync(savedPath).size).toBe(ACCEPT_BYTES);
+
+      // Archive so the accepted upload cannot leak into later runs.
+      const sessionId = (res.headers.get("hx-push-url") ?? "").match(
+        /\/sessions\/([^/]+)/,
+      )?.[1];
+      expect(sessionId).toBeTruthy();
+      const archiveRes = await authedFetch(
+        env,
+        `/sessions/${sessionId}/archive`,
+        { method: "POST" },
+      );
+      expect(archiveRes.status).toBe(200);
+      expect(subdirCount(env.uploadsDir)).toBe(dirsBefore);
+    }, 60000);
+
+    it("rejects a file over the 200 MB per-file limit with the friendly 422", async () => {
+      const dirsBefore = subdirCount(env.uploadsDir);
+
+      const res = await authedFetch(env, "/sessions", {
+        method: "POST",
+        body: formWithFile("toolarge.bin", REJECT_BYTES),
+      });
+      expect(res.status).toBe(422);
+      const html = await res.text();
+      expect(html).toContain("201.0 MB");
+      expect(html).toContain("the limit is 200.0 MB");
+
+      expect(subdirCount(env.uploadsDir)).toBe(dirsBefore);
+    }, 60000);
   });
 };
 
