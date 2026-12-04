@@ -731,7 +731,7 @@ const properties = (t: {
 const uploadsProperty = (): Record<string, unknown> => ({
   type: "array",
   items: { type: "string", format: "binary" },
-  description: "Optional file attachments (50 MB each, 100 MB total).",
+  description: "Optional file attachments (200 MB each, 200 MB total).",
 });
 
 const ref = (name: string): Record<string, unknown> => ({

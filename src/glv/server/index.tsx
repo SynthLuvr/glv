@@ -87,10 +87,10 @@ const createApp = (
 
   const ops = createSessionOperations(ctx);
   const cronOps = createCronOperations(ctx);
-  // Uploads ride the body parser: the friendly per-file (50 MB) and
-  // total (100 MB) checks live in saveUploads, so the framework limits
+  // Uploads ride the body parser: the friendly per-file (200 MB) and
+  // total (200 MB) checks live in saveUploads, so the framework limits
   // sit above them to let those errors surface instead of a hard 413.
-  const UPLOAD_BODY_LIMIT = 110 * 1024 * 1024;
+  const UPLOAD_BODY_LIMIT = 210 * 1024 * 1024;
 
   const app = Fastify({
     logger: false,

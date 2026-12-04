@@ -5,7 +5,7 @@ import {
   wireUploadForms,
 } from "./shared.js";
 
-const UPLOADS_MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB — mirrors server limit
+const UPLOADS_MAX_FILE_SIZE = 200 * 1024 * 1024; // 200 MB — mirrors server limit
 
 const formatFileSize = (bytes: number): string => {
   if (bytes < 1024) return `${bytes} B`;

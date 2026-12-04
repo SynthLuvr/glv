@@ -44,9 +44,9 @@ if (htmx !== undefined)
 // swap and pin a hint to the form instead, keeping everything typed.
 const PROXY_413_HINT =
   "Upload rejected before GLV could read it (HTTP 413): a reverse " +
-  "proxy's body-size limit is likely below GLV's upload limits (50 MB " +
-  "per file, 100 MB total). Raise it — for nginx, " +
-  "client_max_body_size 110m;";
+  "proxy's body-size limit is likely below GLV's upload limits (200 MB " +
+  "per file, 200 MB total). Raise it — for nginx, " +
+  "client_max_body_size 210m;";
 const PROXY_413_HINT_CLASS = "proxy-413-hint";
 
 // The slice of htmx:beforeSwap's detail the proxy-413 handler reads.

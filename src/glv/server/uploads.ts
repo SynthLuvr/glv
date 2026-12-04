@@ -10,8 +10,8 @@ import {
 import { basename, isAbsolute, join, relative } from "node:path";
 import { resolveDataPath } from "../db-path.js";
 
-const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB per file
-const MAX_TOTAL_SIZE = 100 * 1024 * 1024; // 100 MB across all uploads
+const MAX_FILE_SIZE = 200 * 1024 * 1024; // 200 MB per file
+const MAX_TOTAL_SIZE = 200 * 1024 * 1024; // 200 MB across all uploads
 const SESSION_MARKER = ".glv-session-id";
 
 const resolveUploadsBase = (dataDirName: string): string =>
