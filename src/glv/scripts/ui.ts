@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { BODY_LIMIT_MB, MAX_FILE_MB, MAX_TOTAL_MB } from "../upload-limits.js";
 import { getHtmx, htmxSwapTarget } from "./htmx.js";
 import { nearBottom } from "./shared.js";
 
@@ -44,9 +45,9 @@ if (htmx !== undefined)
 // swap and pin a hint to the form instead, keeping everything typed.
 const PROXY_413_HINT =
   "Upload rejected before GLV could read it (HTTP 413): a reverse " +
-  "proxy's body-size limit is likely below GLV's upload limits (200 MB " +
-  "per file, 200 MB total). Raise it — for nginx, " +
-  "client_max_body_size 210m;";
+  `proxy's body-size limit is likely below GLV's upload limits (${MAX_FILE_MB} MB ` +
+  `per file, ${MAX_TOTAL_MB} MB total). Raise it — for nginx, ` +
+  `client_max_body_size ${BODY_LIMIT_MB}m;`;
 const PROXY_413_HINT_CLASS = "proxy-413-hint";
 
 // The slice of htmx:beforeSwap's detail the proxy-413 handler reads.

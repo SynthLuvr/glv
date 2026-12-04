@@ -8,6 +8,7 @@ import { authMiddleware } from "../auth/service.js";
 import type { AgentDispatchLauncher } from "../composite-launcher.js";
 import { type Runner } from "../runner/index.js";
 import type { SessionStore } from "../sessions.js";
+import { BODY_LIMIT_BYTES } from "../upload-limits.js";
 import { buildAssetBundle } from "./bundle.js";
 import {
   type AgentRuntime,
@@ -87,14 +88,10 @@ const createApp = (
 
   const ops = createSessionOperations(ctx);
   const cronOps = createCronOperations(ctx);
-  // Uploads ride the body parser: the friendly per-file (200 MB) and
-  // total (200 MB) checks live in saveUploads, so the framework limits
-  // sit above them to let those errors surface instead of a hard 413.
-  const UPLOAD_BODY_LIMIT = 210 * 1024 * 1024;
 
   const app = Fastify({
     logger: false,
-    bodyLimit: UPLOAD_BODY_LIMIT,
+    bodyLimit: BODY_LIMIT_BYTES,
   });
 
   // JSON bodies arrive as the raw string. The WebAuthn verify endpoints
@@ -114,11 +111,13 @@ const createApp = (
   // urlencoded form bodies (every plain htmx submit).
   app.register(formbody);
   // multipart form bodies (file uploads), parts attached to request.body
-  // and normalized by server/forms.ts.
+  // and normalized by server/forms.ts. fileSize rides the body limit so
+  // an oversized file reaches saveUploads' friendly error instead of a
+  // bare 413 from the plugin.
   app.register(multipart, {
     attachFieldsToBody: true,
     limits: {
-      fileSize: UPLOAD_BODY_LIMIT,
+      fileSize: BODY_LIMIT_BYTES,
       files: 20,
       fields: 200,
     },

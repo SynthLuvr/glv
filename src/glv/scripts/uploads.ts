@@ -1,11 +1,10 @@
+import { MAX_FILE_BYTES } from "../upload-limits.js";
 import {
   createAttachmentChip,
   sessionOfBar,
   showError,
   wireUploadForms,
 } from "./shared.js";
-
-const UPLOADS_MAX_FILE_SIZE = 200 * 1024 * 1024; // 200 MB — mirrors server limit
 
 const formatFileSize = (bytes: number): string => {
   if (bytes < 1024) return `${bytes} B`;
@@ -38,10 +37,10 @@ const addFiles = (
   errorEl: HTMLElement | null,
 ): void => {
   for (const file of incoming)
-    if (file.size > UPLOADS_MAX_FILE_SIZE) {
+    if (file.size > MAX_FILE_BYTES) {
       showError(
         errorEl,
-        `"${file.name}" is ${formatFileSize(file.size)} — the limit is ${formatFileSize(UPLOADS_MAX_FILE_SIZE)}.`,
+        `"${file.name}" is ${formatFileSize(file.size)} — the limit is ${formatFileSize(MAX_FILE_BYTES)}.`,
       );
       return;
     }

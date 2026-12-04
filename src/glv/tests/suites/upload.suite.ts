@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 import {
   authedFetch,
   type FlavorFixture,
@@ -328,13 +328,14 @@ const runUploadSuite = (fx: FlavorFixture): void => {
     });
   });
 
-  // The per-file ceiling moved from 50 MB to 200 MB. Both tests pin the
-  // wire behavior on either side of the old limit: the acceptance test
-  // would 422 under the old constant, and the rejection test would name
-  // "50.0 MB" as the limit.
   describe("file upload — size limits", () => {
-    const ACCEPT_BYTES = 55 * 1024 * 1024;
-    const REJECT_BYTES = 201 * 1024 * 1024;
+    const MB = 1024 * 1024;
+    const ACCEPT_BYTES = 55 * MB;
+    const REJECT_BYTES = 201 * MB;
+
+    // The uploads root only appears once a batch has landed; create it so
+    // the before/after dir counts work when this describe runs alone.
+    beforeEach(() => mkdirSync(env.uploadsDir, { recursive: true }));
 
     const formWithFile = (name: string, bytes: number): FormData => {
       const form = new FormData();
@@ -350,7 +351,6 @@ const runUploadSuite = (fx: FlavorFixture): void => {
     };
 
     it("accepts a file larger than the old 50 MB per-file limit", async () => {
-      mkdirSync(env.uploadsDir, { recursive: true });
       const dirsBefore = subdirCount(env.uploadsDir);
       const namesBefore = new Set(readdirSync(env.uploadsDir));
 
@@ -360,10 +360,9 @@ const runUploadSuite = (fx: FlavorFixture): void => {
       });
       expect(res.status).toBe(200);
 
-      // The file lands whole in a fresh per-batch upload dir.
       expect(subdirCount(env.uploadsDir)).toBe(dirsBefore + 1);
       const newDir = readdirSync(env.uploadsDir).find(
-        (d) => !namesBefore.has(d),
+        (name) => !namesBefore.has(name),
       );
       const savedPath = join(env.uploadsDir, newDir ?? "", "big.bin");
       expect(statSync(savedPath).size).toBe(ACCEPT_BYTES);
@@ -383,7 +382,6 @@ const runUploadSuite = (fx: FlavorFixture): void => {
     }, 60000);
 
     it("rejects a file over the 200 MB per-file limit with the friendly 422", async () => {
-      mkdirSync(env.uploadsDir, { recursive: true });
       const dirsBefore = subdirCount(env.uploadsDir);
 
       const res = await authedFetch(env, "/sessions", {
@@ -395,7 +393,6 @@ const runUploadSuite = (fx: FlavorFixture): void => {
       expect(html).toContain("201.0 MB");
       expect(html).toContain("the limit is 200.0 MB");
 
-      // The rejected batch leaves nothing behind.
       expect(subdirCount(env.uploadsDir)).toBe(dirsBefore);
     }, 60000);
   });
