@@ -1,10 +1,9 @@
 # Playbook: Restart glv.service from inside a glv session
 
-- Audience: an agent (or human) whose own process is hosted by the glv
+- Audience: an agent (or human) whose session is hosted by the glv
   server and needs to restart it
-- Verified: 2026-12-04 — service restarted cleanly; the driving agent
-  was killed by the restart exactly as expected, and the restart still
-  went through
+- Verified: 2026-12-04 — the driving agent was killed by the restart and
+  the service still came back cleanly
 
 ## Context
 
@@ -18,6 +17,7 @@ nothing needs sudo):
 An agent session lives in a sibling scope (`app.slice/glv-run-*.scope`),
 not inside `glv.service`’s cgroup, and carries no `BindsTo`/`PartOf` tie
 to it (check with `systemctl --user show <scope> -p BindsTo -p PartOf`).
+
 In practice the session still dies with the server — the run is hosted
 through the web UI — so a restart launched as a plain child process of
 the agent can be killed mid-command together with the agent it belongs
@@ -31,7 +31,7 @@ reach the user.
 
 ## Procedure
 
-### 1. Discover the units and confirm the landscape
+### 1. Confirm the units and their manager
 
 ``` bash
 cat /proc/self/cgroup
@@ -41,11 +41,11 @@ systemctl list-unit-files --no-pager | grep -i glv   # expect none
 
 Expect the agent’s own cgroup to be
 `user@1000.service/app.slice/glv-run-<uuid>.scope` and all glv units to
-be user units. If the units turn out to be system units instead, the
-same procedure works with system-level `systemd-run`/`systemctl` (plus
-the privileges to match).
+be user units. If they are system units instead, the same procedure
+works with system-level `systemd-run`/`systemctl` and the privileges to
+match.
 
-### 2. Pre-flight: record the service state
+### 2. Record the service state
 
 ``` bash
 systemctl --user show glv.service \
@@ -53,8 +53,8 @@ systemctl --user show glv.service \
   -p ExecMainStartTimestamp -p ExecStart
 ```
 
-Note the current `MainPID` and start timestamp — they are how you
-confirm the restart actually replaced the process later.
+Note `MainPID` and `ExecMainStartTimestamp`; a restart has landed only
+when both change.
 
 ### 3. Schedule the restart, detached from the agent
 
@@ -64,15 +64,13 @@ systemd-run --user --unit=glv-restart-now \
   /usr/bin/systemctl --user restart glv.service
 ```
 
-- `--on-active=15` — fires in 15 seconds. This is the grace window for
-  the agent to deliver its final message; 10–20 seconds works well.
-- `--collect` — garbage-collects the transient units after they run,
-  leaving no debris behind.
-- `--unit=glv-restart-now` — a stable, greppable name; re-running the
-  playbook while a previous timer is still pending fails loudly instead
-  of silently stacking.
+- `--on-active=15` — fires in 15 seconds, the grace window for a final
+  message; 10–20 seconds works well.
+- `--collect` — garbage-collects the transient units after they run.
+- `--unit=glv-restart-now` — a stable, greppable name; re-running while
+  a timer is pending fails loudly instead of silently stacking.
 
-### 4. Verify the timer is armed before ending the turn
+### 4. Confirm the timer is armed before ending the turn
 
 ``` bash
 systemctl --user list-timers glv-restart-now.timer --all --no-pager
@@ -105,9 +103,8 @@ gone once it has fired and been collected.
   and a plain `glv.service` restart does not affect it.
 - The restart **will** kill every running glv session, including the
   agent performing it. Schedule it; do not block on it.
-- `systemd-run` must be invoked with the same manager level as the
-  target (`--user` for user units). Using the wrong level silently
-  schedules the restart against the wrong manager and it never fires.
-- If `glv.service` has crashed rather than merely running, `restart`
-  still works; add `-p ActiveState` checks from step 2 to distinguish
-  the two cases before scheduling.
+- `systemd-run` must use the same manager level as the target (`--user`
+  for user units). The wrong level silently schedules the restart
+  against the wrong manager and it never fires.
+- The procedure works whether `glv.service` is running or crashed; the
+  `ActiveState` recorded in step 2 tells you which.
