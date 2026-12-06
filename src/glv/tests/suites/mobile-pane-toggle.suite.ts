@@ -43,12 +43,23 @@ const runMobilePaneToggleSuite = (fx: FlavorFixture): void => {
     await page.locator(`.mobile-pane-btn[data-pane="${pane}"]`).click();
   };
 
+  // The session-select round-trip must land before anything goes Back:
+  // the pane flip is synchronous in the click handler, but htmx pushes
+  // the /sessions/<id> history entry only when the swap response arrives
+  // (starved runners stretch that to seconds). An early goBack therefore
+  // walked out of the app to about:blank — a document no reload can
+  // heal, since reloading it just reloads the error document (CI
+  // 47608222200). Waiting for the pushed URL pins every later Back
+  // inside the app's own history.
   const selectSession = async (page: Page, id: string): Promise<void> => {
     await page
       .locator(
         `.session-item[data-session-id="${fx.viewId(id)}"] .session-name`,
       )
       .click();
+    await expect(page).toHaveURL(`${env.baseUrl}/sessions/${fx.viewId(id)}`, {
+      timeout: 15000,
+    });
   };
 
   describe("mobile pane toggle", () => {
@@ -110,7 +121,10 @@ const runMobilePaneToggleSuite = (fx: FlavorFixture): void => {
         // and this loop re-drives that reload when even the reloaded
         // document lands shell-less (CI 41337073063, attempt 1). Only
         // the shell's absence is retried, never the pane: a shell back
-        // on the wrong pane is the regression this test guards.
+        // on the wrong pane is the regression this test guards. A Back
+        // that escaped the app strands the page off-origin (about:blank),
+        // where a reload just reloads the error document forever —
+        // navigate home instead (CI 47608222200).
         const shell = page.locator(".app");
         const shellAttached = (budget: number): Promise<boolean> =>
           shell.waitFor({ state: "attached", timeout: budget }).then(
@@ -120,7 +134,9 @@ const runMobilePaneToggleSuite = (fx: FlavorFixture): void => {
         // The first budget spans the restore round-trip; the rest only a reload.
         for (const budget of [10000, 5000, 5000]) {
           if (await shellAttached(budget)) break;
-          await page.reload();
+          if (!page.url().startsWith(env.baseUrl))
+            await page.goto(`${env.baseUrl}/`);
+          else await page.reload();
         }
         await expect(shell).toHaveAttribute("data-mobile-pane", "sidebar", {
           timeout: 10000,
