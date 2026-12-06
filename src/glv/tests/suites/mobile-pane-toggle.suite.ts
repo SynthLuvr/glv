@@ -43,14 +43,11 @@ const runMobilePaneToggleSuite = (fx: FlavorFixture): void => {
     await page.locator(`.mobile-pane-btn[data-pane="${pane}"]`).click();
   };
 
-  // The session-select round-trip must land before anything goes Back:
-  // the pane flip is synchronous in the click handler, but htmx pushes
-  // the /sessions/<id> history entry only when the swap response arrives
-  // (starved runners stretch that to seconds). An early goBack therefore
-  // walked out of the app to about:blank — a document no reload can
-  // heal, since reloading it just reloads the error document (CI
-  // 47608222200). Waiting for the pushed URL pins every later Back
-  // inside the app's own history.
+  // The pane flips synchronously on click, but htmx pushes the session's
+  // history entry only once the swap response arrives — so a Back issued
+  // before the push lands walks out of the app to about:blank, which no
+  // reload can heal (CI 47608222200). Waiting for the pushed URL keeps
+  // every later Back inside the app's own history.
   const selectSession = async (page: Page, id: string): Promise<void> => {
     await page
       .locator(
@@ -115,28 +112,23 @@ const runMobilePaneToggleSuite = (fx: FlavorFixture): void => {
           "detail",
         );
         await page.goBack();
-        // The restore round-trips a cache-miss fetch, so allow more than
-        // the default timeout. A stalled fetch can sink the restore and
-        // leave no shell at all; the product's guard reloads on its own,
-        // and this loop re-drives that reload when even the reloaded
-        // document lands shell-less (CI 41337073063, attempt 1). Only
-        // the shell's absence is retried, never the pane: a shell back
-        // on the wrong pane is the regression this test guards. A Back
-        // that escaped the app strands the page off-origin (about:blank),
-        // where a reload just reloads the error document forever —
-        // navigate home instead (CI 47608222200).
+        // The first budget spans the restore round-trip; the rest span a
+        // reload. The product's guard already reloads a shell-less restore
+        // (CI 41337073063); this loop re-drives it if the reload lands
+        // shell-less again. Only the shell is retried, never the pane: a
+        // shell back on the wrong pane is the regression this test guards.
+        // A Back that escaped the app strands the page on about:blank,
+        // which no reload can heal — navigate home there (CI 47608222200).
         const shell = page.locator(".app");
         const shellAttached = (budget: number): Promise<boolean> =>
           shell.waitFor({ state: "attached", timeout: budget }).then(
             () => true,
             () => false,
           );
-        // The first budget spans the restore round-trip; the rest only a reload.
         for (const budget of [10000, 5000, 5000]) {
           if (await shellAttached(budget)) break;
-          if (!page.url().startsWith(env.baseUrl))
-            await page.goto(`${env.baseUrl}/`);
-          else await page.reload();
+          if (page.url().startsWith(env.baseUrl)) await page.reload();
+          else await page.goto(`${env.baseUrl}/`);
         }
         await expect(shell).toHaveAttribute("data-mobile-pane", "sidebar", {
           timeout: 10000,
