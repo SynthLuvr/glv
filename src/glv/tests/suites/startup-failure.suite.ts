@@ -277,10 +277,18 @@ const runStartupFailureSuite = (fx: FlavorFixture): void => {
 
     it("keeps the watchdog diagnostic across a restart", async () => {
       // Safe to restart: the previous test waited out the settle, so
-      // the diagnostic is already on disk.
+      // the diagnostic is already on disk. The weekly Windows run has
+      // twice seen the fresh boot's first render miss a diagnostic the
+      // pre-restart checks had just read back from disk — a transient
+      // the runner's file scanner can produce, and readStopNotice
+      // degrades to no notice — so poll the rendered page like the
+      // test above instead of trusting a single fetch.
       await envStall.restart();
-      const after = await pageHtml(envStall, "stall-1");
-      expect(after).toContain("produced no output within 2.5s");
+      const after = await waitForPageText(
+        envStall,
+        "stall-1",
+        "produced no output within 2.5s",
+      );
       expect(after).toContain("was killed");
     }, 30000);
   });

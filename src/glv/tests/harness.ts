@@ -583,7 +583,10 @@ const IS_WIN = platform() === "win32";
 // Windows the launcher forwards the signals itself.
 const stopProcess = (proc: ChildProcess): Promise<void> =>
   new Promise((resolve) => {
-    if (proc.exitCode !== null) return resolve();
+    // A child that died by signal reports exitCode null with signalCode
+    // set; its exit event has already fired, so the wait below would
+    // never resolve and a post-mortem stop would hang cleanup forever.
+    if (proc.exitCode !== null || proc.signalCode !== null) return resolve();
     const pid = proc.pid;
     if (pid === undefined) return resolve();
     const killTree = (signal: NodeJS.Signals): void => {
