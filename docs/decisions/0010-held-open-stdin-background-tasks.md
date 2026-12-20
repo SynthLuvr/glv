@@ -22,7 +22,7 @@ controlled `claude 2.1.289 --print` runs:
   process after the turn ends and delivers its events as new turns.
 - A plain **background Bash** task (`run_in_background`) got no such
   treatment: once the terminal result record was printed with no monitor
-  pending and stdin at EOF, claude killed the task (~6 s grace),
+  pending and stdin at EOF, claude killed the task (\~6 s grace),
   streamed `system/task_notification` with `status:"stopped"`, and
   exited 0.
 
@@ -82,7 +82,7 @@ All against the real `claude 2.1.289` binary, exact glv argv
 (`--session-id` / `--resume`, `--print`, `--output-format stream-json`,
 `--verbose`, `--input-format stream-json`):
 
-1.  Control (text stdin, closed): result → ~5 s later the kill epilogue
+1.  Control (text stdin, closed): result → \~5 s later the kill epilogue
     (`task_updated` killed, `task_notification` stopped) → exit 0 — the
     incident reproduced.
 2.  Held-open stdin: result at turn end → process stays alive, no kill;
