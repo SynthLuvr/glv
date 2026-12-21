@@ -13,8 +13,8 @@ parallel trees, `src/goose/` and `src/claude/`, copied wholesale when
 the claude viewer was created:
 
 - about 5,400 lines of non-test code were byte-for-byte identical,
-- another \~4,000 lines differed only by the flavor name, and
-- the \~5,300 lines of tests were 94-99% identical.
+- another ~4,000 lines differed only by the flavor name, and
+- the ~5,300 lines of tests were 94-99% identical.
 
 Every fix, feature, and style change had to be made twice, and the
 duplication linter could not see the drift because it checked each tree

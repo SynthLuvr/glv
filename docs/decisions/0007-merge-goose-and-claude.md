@@ -150,8 +150,8 @@ platform exclusions carry over unchanged.
 - The codebase is ready: ADR 0002 already located every genuine
   difference behind an interface, and the composite layer is a consumer
   of those interfaces, not a new fork of them. The estimated core change
-  is the registry threading (\~10 files consume `ctx.profile` today),
-  the composite store/launcher, the CLI unification, and the migration.
+  is the registry threading (~10 files consume `ctx.profile` today), the
+  composite store/launcher, the CLI unification, and the migration.
 - It completes the trajectory the repo is already on: adding a third
   agent becomes profile + store + launcher + argv builder + fixture —
   with instant visibility in the same UI.
@@ -162,9 +162,8 @@ platform exclusions carry over unchanged.
   operational cost above stays forever, and the two products drift in
   lockstep only through discipline.
 - **Code-only merge (shared CLI factory, still two binaries).** Cheap
-  (collapses the last \~170-line structural twin in the two `cli.ts`)
-  but changes nothing a user can feel; subsumed by stage 0 of this
-  proposal.
+  (collapses the last ~170-line structural twin in the two `cli.ts`) but
+  changes nothing a user can feel; subsumed by this proposal’s stage 0.
 - **Front the two servers with a reverse proxy.** Two auth realms and
   two UIs remain; a proxy cannot merge a sidebar or a cron store.
 - **Protocol-level unification (ACP for both agents).** A far larger

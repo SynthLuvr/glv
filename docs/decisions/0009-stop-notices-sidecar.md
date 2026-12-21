@@ -17,7 +17,7 @@ anywhere the viewer reads:
 - The refusal record never lands in the session transcript (goose prints
   it; it does not store it), so the committed view never shows it.
 - The live preview drops it (it is not a message record).
-- The in-memory run handle that *could* carry it is evicted \~30 s after
+- The in-memory run handle that *could* carry it is evicted ~30 s after
   the process exits, and dies with the server on restart.
 
 The result is a session that looks like it finished normally. Users lose

@@ -107,7 +107,7 @@ below reflect the spike’s refined state.
 
 | Area | Hono (today) | Elysia (spike) |
 |----|----|----|
-| Runtime dependencies | 0 (dependency-free) | 4 direct + adapter (\~65 more transitive packages) |
+| Runtime dependencies | 0 (dependency-free) | 4 direct + adapter (~65 more transitive packages) |
 | Auto-escaping JSX | Built in (`hono/jsx`) | 117-line wrapper over `@kitajs/html` |
 | SSE streaming | Built in (`hono/streaming`) | Built in (`sse` from `elysia`) |
 | Cookie helpers | Built in (`hono/cookie`) | External `cookie` package |
@@ -115,7 +115,7 @@ below reflect the spike’s refined state.
 | Node adapter | First-class (`@hono/node-server`) | `@elysiajs/node` (Bun is primary) |
 
 The refactored spike halved the framework-replacement cost — roughly 225
-lines (down from \~450 in the initial migration), primarily by adopting
+lines (down from ~450 in the initial migration), primarily by adopting
 Elysia’s built-in `sse()`. The remaining 225 lines plus four behavioral
 workarounds are all Elysia-on-Node quirks absent from Hono. That cost is
 acceptable in isolation, but the rationale above makes it decisive: it
