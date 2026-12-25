@@ -1466,7 +1466,7 @@ const openApiDocument = (
             "with this flag on — every proxied request arrives from the " +
             "proxy's own loopback hop. Minting reuses the exact operation " +
             "the browser's /auth/tokens page and `glv token create` use " +
-            "(hash-only storage, fixed 30-day TTL, last_used_at audit " +
+            "(hash-only storage, fixed 1-day TTL, last_used_at audit " +
             "trail) and still requires an owner to exist. Bounded to 10 " +
             "mints per rolling minute.",
           security: [],

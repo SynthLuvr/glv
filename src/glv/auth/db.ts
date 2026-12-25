@@ -321,11 +321,12 @@ const consumeEnrollmentToken = (
   return typeof row?.userId === "string" ? row.userId : undefined;
 };
 
-// API tokens are long-lived bearer credentials minted by the owner for
-// non-browser clients (curl, CI). Unlike sessions, only the SHA-256 hash
-// is stored — they live for weeks in CI configs — so the lookup is a
-// primary-key hit on that hash and no token bytes are ever compared.
-const API_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+// API tokens are bearer credentials minted by the owner for
+// non-browser clients (curl, CI). Unlike sessions, only the SHA-256
+// hash is stored — a fixed 1-day TTL caps how long a leaked token
+// works — so the lookup is a primary-key hit on that hash and no
+// token bytes are ever compared.
+const API_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 
 const API_TOKEN_PREFIX = "glv_at_";
 

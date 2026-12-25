@@ -241,9 +241,9 @@ const TokensPage = ({
       <BackLink />
       <h1>API tokens</h1>
       <p class="auth-sub">
-        Long-lived credentials for scripts and CI. Send one as a header —{" "}
+        Bearer credentials for scripts and CI. Send one as a header —{" "}
         <code>Authorization: Bearer glv_at_…</code> — to reach the JSON API (
-        <code>/api/sessions</code>) or the event streams. Tokens expire 30 days
+        <code>/api/sessions</code>) or the event streams. Tokens expire 1 day
         after minting and can be revoked here at any time.
       </p>
       <form method="post" action="/auth/tokens" class="token-create-form">

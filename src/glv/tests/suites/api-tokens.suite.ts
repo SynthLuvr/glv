@@ -44,14 +44,19 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
     });
 
   // One row from the server's api_tokens table, by token name.
-  const tokenRow = (
-    name: string,
-  ): { id: string; last_used_at: string | null } | undefined => {
+  type TokenRow = {
+    id: string;
+    last_used_at: string | null;
+    expires_at: string;
+  };
+  const tokenRow = (name: string): TokenRow | undefined => {
     const db = new DatabaseSync(env.dbs.authDb, { readOnly: true });
     try {
       const row = db
-        .prepare("SELECT id, last_used_at FROM api_tokens WHERE name = ?")
-        .get(name) as { id: string; last_used_at: string | null } | undefined;
+        .prepare(
+          "SELECT id, last_used_at, expires_at FROM api_tokens WHERE name = ?",
+        )
+        .get(name) as TokenRow | undefined;
       return row;
     } finally {
       db.close();
@@ -225,6 +230,27 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
       expect(res.status).toBe(200);
       expect(await res.text()).toContain("1–64 characters");
       expect(tokenRow("")).toBeUndefined();
+    });
+
+    it("mints with the default 1-day expiry", async () => {
+      const before = Date.now();
+      const res = await authedFetch(env, "/auth/tokens", {
+        method: "POST",
+        body: new URLSearchParams({ name: "suite-default-ttl" }),
+      });
+      expect(res.status).toBe(200);
+      const row = tokenRow("suite-default-ttl");
+      expect(row).toBeDefined();
+      // SQLite stores expires_at as UTC "YYYY-MM-DD HH:MM:SS".
+      const expiresAtMs = Date.parse(
+        `${row?.expires_at.replaceAll(" ", "T")}Z`,
+      );
+      const dayMs = 24 * 60 * 60 * 1000;
+      // Exactly one day, plus/minus a minute of clock slack — guards
+      // the default TTL (and would catch a silent widening back to
+      // anything longer than a day).
+      expect(expiresAtMs - before).toBeGreaterThanOrEqual(dayMs - 60_000);
+      expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(dayMs + 60_000);
     });
 
     it("mints a token in the browser, uses it, and revokes it", async () => {
