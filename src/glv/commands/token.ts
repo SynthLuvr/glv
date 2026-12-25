@@ -47,7 +47,7 @@ const runTokenCreate = (db: DatabaseSync, rawName: string): void => {
   // captures it cleanly; the note is for humans, so it goes to stderr.
   console.log(token);
   console.error(
-    `Token "${name}" created — shown once, expires in 30 days; only ` +
+    `Token "${name}" created — shown once, expires in 1 day; only ` +
       "its SHA-256 hash is stored.",
   );
 };

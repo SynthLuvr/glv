@@ -556,11 +556,11 @@ same credential against the same auth database:
 Either way the `glv_at_…` value is displayed exactly once and only its
 SHA-256 hash is stored — revoking by that hash from any surface kills
 the credential. Minting requires the app to have an owner (a passkey
-registered once in the browser); tokens live 30 days (no sliding
-renewal), record their `last_used_at` time, and a token still grants
-only the single owner’s identity — the CLI and the loopback bootstrap
-widen *who can mint*, from the machine that already owns the data
-directory (the CLI) or can reach its loopback (the bootstrap).
+registered once in the browser); tokens live 1 day (no sliding renewal),
+record their `last_used_at` time, and a token still grants only the
+single owner’s identity — the CLI and the loopback bootstrap widen *who
+can mint*, from the machine that already owns the data directory (the
+CLI) or can reach its loopback (the bootstrap).
 
 ``` bash
 curl -sS -H "Authorization: Bearer glv_at_…" \

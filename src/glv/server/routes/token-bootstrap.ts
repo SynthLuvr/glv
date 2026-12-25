@@ -34,7 +34,7 @@ const OWNER_ERROR =
   "This app has no owner yet — register a passkey once, then mint tokens.";
 
 // The loopback gate is the security boundary; this valve only stops a
-// runaway script from piling up 30-day bearers in one boot. A rolling
+// runaway script from piling up 1-day bearers in one boot. A rolling
 // one-minute window of successful mints, held in process memory.
 const MINT_WINDOW_MS = 60_000;
 const MINTS_PER_WINDOW = 10;
