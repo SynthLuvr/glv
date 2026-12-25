@@ -107,7 +107,7 @@ const seedAuthDb = (dbPath: string): string => {
 const seedApiToken = (
   dbPath: string,
   name: string,
-  ttlSeconds = 86400,
+  ttlSeconds = 24 * 60 * 60,
 ): string => {
   const adb = new DatabaseSync(dbPath);
   adb.exec("PRAGMA busy_timeout=5000");

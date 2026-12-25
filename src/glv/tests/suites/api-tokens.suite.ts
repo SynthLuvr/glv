@@ -16,6 +16,12 @@ import {
 
 type SessionJson = { id: string; name: string };
 
+type TokenRow = {
+  id: string;
+  last_used_at: string | null;
+  expires_at: string;
+};
+
 const runApiTokensSuite = (fx: FlavorFixture): void => {
   let env: IntegrationEnv;
 
@@ -44,11 +50,6 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
     });
 
   // One row from the server's api_tokens table, by token name.
-  type TokenRow = {
-    id: string;
-    last_used_at: string | null;
-    expires_at: string;
-  };
   const tokenRow = (name: string): TokenRow | undefined => {
     const db = new DatabaseSync(env.dbs.authDb, { readOnly: true });
     try {
@@ -233,7 +234,7 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
     });
 
     it("mints with the default 1-day expiry", async () => {
-      const before = Date.now();
+      const mintedAt = Date.now();
       const res = await authedFetch(env, "/auth/tokens", {
         method: "POST",
         body: new URLSearchParams({ name: "suite-default-ttl" }),
@@ -245,12 +246,12 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
       const expiresAtMs = Date.parse(
         `${row?.expires_at.replaceAll(" ", "T")}Z`,
       );
-      const dayMs = 24 * 60 * 60 * 1000;
-      // Exactly one day, plus/minus a minute of clock slack — guards
-      // the default TTL (and would catch a silent widening back to
-      // anything longer than a day).
-      expect(expiresAtMs - before).toBeGreaterThanOrEqual(dayMs - 60_000);
-      expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(dayMs + 60_000);
+      const ttlMs = 24 * 60 * 60 * 1000;
+      const slackMs = 60_000;
+      // Exactly one day out, ±1 min of clock slack — would catch the
+      // old 30-day default or any silent widening past a day.
+      expect(expiresAtMs - mintedAt).toBeGreaterThanOrEqual(ttlMs - slackMs);
+      expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(ttlMs + slackMs);
     });
 
     it("mints a token in the browser, uses it, and revokes it", async () => {
