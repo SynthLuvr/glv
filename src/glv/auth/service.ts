@@ -18,6 +18,7 @@ import {
 import { type } from "arktype";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { headerValue } from "../server/http.js";
+import { MCP_PATH } from "../server/mcp.js";
 import { errorMessage } from "../util.js";
 import {
   type ApiTokenSummary,
@@ -506,6 +507,17 @@ const resolveRequestUrl = (request: FastifyRequest): URL => {
 // would let a misconfigured script "succeed" while parsing login markup.
 const API_PREFIX = "/api/";
 
+// The MCP endpoint (ADR 0011) shares the API's dialect: programmatic
+// clients, JSON errors, never a login redirect. Unlike /api reads, a
+// session cookie is never accepted there — every MCP method is a
+// programmatic call and the client always carries the bearer, so
+// keeping cookies out closes the same no-CSRF hole the write rule does.
+const isMcpPath = (path: string): boolean =>
+  path === MCP_PATH || path.startsWith(`${MCP_PATH}/`);
+
+const isApiDialect = (path: string): boolean =>
+  path.startsWith(API_PREFIX) || isMcpPath(path);
+
 // Writes under /api carry their own credential: only an API-token bearer
 // authorizes them. A session cookie authenticates a browser, and the app
 // ships no CSRF protection — cookie-authenticated writes would be
@@ -516,6 +528,9 @@ const isApiWrite = (path: string, method: string): boolean =>
 
 const API_WRITE_CREDENTIAL_ERROR =
   "Write requests under /api require an API-token bearer; session cookies are not accepted.";
+
+const MCP_CREDENTIAL_ERROR =
+  "The MCP endpoint requires an API-token bearer; session cookies are not accepted.";
 
 // Extracts the token from an `Authorization: Bearer <token>` header
 // (scheme case-insensitive per RFC 9110). Anything else — a different
@@ -560,6 +575,10 @@ const authMiddleware =
         await reply.status(401).send({ error: API_WRITE_CREDENTIAL_ERROR });
         return;
       }
+      if (isMcpPath(path)) {
+        await reply.status(401).send({ error: MCP_CREDENTIAL_ERROR });
+        return;
+      }
       // Sliding window: re-issue the cookie so the browser expiry tracks
       // the just-refreshed DB session rather than the original login.
       auth.setSessionCookie(request, reply, token);
@@ -567,7 +586,7 @@ const authMiddleware =
     }
     // No credential of any kind: browser routes redirect to the auth
     // screens, JSON API routes answer in their own dialect.
-    if (path.startsWith(API_PREFIX)) {
+    if (isApiDialect(path)) {
       await reply.status(401).send({ error: "Authentication required." });
       return;
     }

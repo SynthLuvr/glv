@@ -17,6 +17,7 @@ import {
 } from "./context.js";
 import { createCronOperations } from "./cron-operations.js";
 import { sendNotFound } from "./http.js";
+import { registerMcpRoutes } from "./mcp.js";
 import { createSessionOperations } from "./operations.js";
 import { expandHome, listHomeDirs } from "./paths.js";
 import { registerApiRoutes } from "./routes/api.js";
@@ -163,6 +164,7 @@ const createApp = (
     registerEventsRoutes(scope, ctx);
     registerTokenRoutes(scope, ctx);
     registerApiRoutes(scope, ctx, ops, cronOps);
+    registerMcpRoutes(scope, ctx, ops);
   });
 
   return app;
