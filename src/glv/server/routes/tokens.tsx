@@ -1,6 +1,11 @@
 import { type } from "arktype";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { API_TOKEN_NAME_ERROR, ApiTokenName } from "../../auth/db.js";
+import {
+  API_TOKEN_NAME_ERROR,
+  API_TOKEN_TTL_ERROR,
+  ApiTokenName,
+  ApiTokenTtlDays,
+} from "../../auth/db.js";
 import type { AuthService } from "../../auth/service.js";
 import { TokensPage } from "../../views/Auth.js";
 import type { ServerContext } from "../context.js";
@@ -49,7 +54,17 @@ const registerTokenRoutes = (
         tokenName: rawName,
         error: API_TOKEN_NAME_ERROR,
       });
-    const token = auth.createApiToken(name);
+    // The field is absent when the form (or a crafted POST) carries no
+    // duration: that keeps the default lifetime rather than minting
+    // nothing. Anything present must be one of the ladder's day counts.
+    const rawTtl = fieldString(body, "duration");
+    const ttlDays = rawTtl === "" ? undefined : ApiTokenTtlDays(Number(rawTtl));
+    if (ttlDays instanceof type.errors)
+      return renderTokensPage(reply, auth, ctx, {
+        tokenName: name,
+        error: API_TOKEN_TTL_ERROR,
+      });
+    const token = auth.createApiToken(name, ttlDays);
     if (token === undefined)
       return renderTokensPage(reply, auth, ctx, {
         tokenName: name,

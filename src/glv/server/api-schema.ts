@@ -1544,11 +1544,13 @@ const openApiDocument = (
             "address (127.0.0.1 / ::1 only); x-forwarded-* headers are " +
             "never consulted, so do not put serve behind a reverse proxy " +
             "with this flag on — every proxied request arrives from the " +
-            "proxy's own loopback hop. Minting reuses the exact operation " +
+            "proxy's own loopback hop. Minting reuses the same operation " +
             "the browser's /auth/tokens page and `glv token create` use " +
-            "(hash-only storage, fixed 1-day TTL, last_used_at audit " +
-            "trail) and still requires an owner to exist. Bounded to 10 " +
-            "mints per rolling minute.",
+            "(hash-only storage, last_used_at audit trail) and still " +
+            "requires an owner to exist. Unlike the browser page, no " +
+            "duration is accepted here — the token always gets the " +
+            "fixed 1-day default TTL. Bounded to 10 mints per rolling " +
+            "minute.",
           security: [],
           requestBody: {
             required: true,

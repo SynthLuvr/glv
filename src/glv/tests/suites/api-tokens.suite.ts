@@ -254,6 +254,58 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
       expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(ttlMs + slackMs);
     });
 
+    it("honors a chosen duration", async () => {
+      const mintedAt = Date.now();
+      const res = await authedFetch(env, "/auth/tokens", {
+        method: "POST",
+        body: new URLSearchParams({ name: "suite-ttl-30", duration: "30" }),
+      });
+      expect(res.status).toBe(200);
+      const row = tokenRow("suite-ttl-30");
+      expect(row).toBeDefined();
+      const expiresAtMs = Date.parse(
+        `${row?.expires_at.replaceAll(" ", "T")}Z`,
+      );
+      const ttlMs = 30 * 24 * 60 * 60 * 1000;
+      const slackMs = 60_000;
+      // Thirty days out, not a silently clamped-back one day.
+      expect(expiresAtMs - mintedAt).toBeGreaterThanOrEqual(ttlMs - slackMs);
+      expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(ttlMs + slackMs);
+    });
+
+    it("rejects a duration outside the ladder without minting", async () => {
+      const res = await authedFetch(env, "/auth/tokens", {
+        method: "POST",
+        body: new URLSearchParams({ name: "suite-ttl-bad", duration: "365" }),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("1, 7, 30, or 90");
+      expect(tokenRow("suite-ttl-bad")).toBeUndefined();
+    });
+
+    it("mints with a duration picked in the browser select", async () => {
+      await withPage(env.context, async (page) => {
+        await page.goto(`${env.baseUrl}/auth/tokens`);
+        await page.locator('input[name="name"]').fill("browser-week");
+        await page
+          .locator("form.token-create-form select[name=duration]")
+          .selectOption("7");
+        await page.locator("form.token-create-form button").click();
+        await page.locator(".token-value").waitFor();
+        const row = tokenRow("browser-week");
+        expect(row).toBeDefined();
+        const expiresAtMs = Date.parse(
+          `${row?.expires_at.replaceAll(" ", "T")}Z`,
+        );
+        const ttlMs = 7 * 24 * 60 * 60 * 1000;
+        const slackMs = 60_000;
+        expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(ttlMs + slackMs);
+        expect(expiresAtMs - Date.now()).toBeGreaterThanOrEqual(
+          ttlMs - slackMs,
+        );
+      });
+    });
+
     it("mints a token in the browser, uses it, and revokes it", async () => {
       await withPage(env.context, async (page) => {
         await page.goto(`${env.baseUrl}/auth/tokens`);

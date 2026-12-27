@@ -1,5 +1,10 @@
 import type { Child } from "hono/jsx";
-import type { ApiTokenSummary, CredentialSummary } from "../auth/db.js";
+import {
+  API_TOKEN_DEFAULT_TTL_DAYS,
+  API_TOKEN_TTL_DAYS,
+  type ApiTokenSummary,
+  type CredentialSummary,
+} from "../auth/db.js";
 import { HeadMeta } from "./head.js";
 
 // Mirrors the inline bootstrap in Layout.tsx so the saved theme applies before
@@ -243,19 +248,38 @@ const TokensPage = ({
       <p class="auth-sub">
         Bearer credentials for scripts and CI. Send one as a header —{" "}
         <code>Authorization: Bearer glv_at_…</code> — to reach the JSON API (
-        <code>/api/sessions</code>) or the event streams. Tokens expire 1 day
-        after minting and can be revoked here at any time.
+        <code>/api/sessions</code>) or the event streams. Tokens expire after
+        the chosen duration — 1 day by default — and can be revoked here at any
+        time.
       </p>
       <form method="post" action="/auth/tokens" class="token-create-form">
-        <input
-          type="text"
-          name="name"
-          placeholder="Token name (e.g. ci)"
-          maxlength={64}
-          required
-          value={tokenName}
-          class="token-name-input"
-        />
+        <div class="token-fields">
+          <input
+            type="text"
+            name="name"
+            placeholder="Token name (e.g. ci)"
+            maxlength={64}
+            required
+            value={tokenName}
+            class="token-name-input"
+          />
+          <select
+            name="duration"
+            class="token-duration-select"
+            aria-label="Token lifetime"
+          >
+            {API_TOKEN_TTL_DAYS.map((days) => (
+              <option
+                value={String(days)}
+                selected={days === API_TOKEN_DEFAULT_TTL_DAYS}
+              >
+                {days === API_TOKEN_DEFAULT_TTL_DAYS
+                  ? "1 day (default)"
+                  : `${days} days`}
+              </option>
+            ))}
+          </select>
+        </div>
         <button class="auth-btn" type="submit">
           Create token
         </button>

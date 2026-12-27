@@ -517,7 +517,8 @@ own credential minted *underneath* the passkey. Three surfaces mint the
 same credential against the same auth database:
 
 - **In the browser** — log in once, visit `/auth/tokens`, name a token,
-  and copy the `glv_at_…` value.
+  pick how long it lives (1 day by default; 7, 30, or 90 days if the
+  script outlives a day), and copy the `glv_at_…` value.
 
 - **From the shell** — `glv token create --name "orchestrator-loop"`
   prints the raw token as its entire stdout, so a script or agent can

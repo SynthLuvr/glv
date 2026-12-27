@@ -22,6 +22,7 @@ import { MCP_PATH } from "../server/mcp.js";
 import { errorMessage } from "../util.js";
 import {
   type ApiTokenSummary,
+  type ApiTokenTtlDays,
   addCredential,
   apiTokenValid,
   type CredentialSummary,
@@ -85,7 +86,11 @@ type AuthService = {
   consumeEnrollmentToken: (token: string) => string | undefined;
   listCredentialSummaries: () => CredentialSummary[];
   // API tokens: bearer credentials for curl/CI, keyed by their stored hash.
-  createApiToken: (name: string) => string | undefined;
+  // ttlDays omitted → the 1-day default.
+  createApiToken: (
+    name: string,
+    ttlDays?: ApiTokenTtlDays,
+  ) => string | undefined;
   isValidApiToken: (token: string) => boolean;
   touchApiToken: (token: string) => void;
   revokeApiToken: (id: string) => void;
@@ -427,9 +432,11 @@ const makeAuthService = (
     consumeEnrollmentToken: (token: string) =>
       consumeEnrollmentToken(authDb, token),
     listCredentialSummaries: () => listCredentialSummaries(authDb),
-    createApiToken: (name: string) => {
+    createApiToken: (name: string, ttlDays?: ApiTokenTtlDays) => {
       const id = ownerUserId(authDb);
-      return id === undefined ? undefined : createApiToken(authDb, id, name);
+      return id === undefined
+        ? undefined
+        : createApiToken(authDb, id, name, ttlDays);
     },
     isValidApiToken: (token: string) => apiTokenValid(authDb, token),
     touchApiToken: (token: string) => touchApiToken(authDb, token),
