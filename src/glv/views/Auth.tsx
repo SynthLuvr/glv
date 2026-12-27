@@ -261,16 +261,11 @@ const TokensPage = ({
             maxlength={64}
             required
             value={tokenName}
-            class="token-name-input"
           />
-          <select
-            name="duration"
-            class="token-duration-select"
-            aria-label="Token lifetime"
-          >
+          <select name="duration" aria-label="Token lifetime">
             {API_TOKEN_TTL_DAYS.map((days) => (
               <option
-                value={String(days)}
+                value={days}
                 selected={days === API_TOKEN_DEFAULT_TTL_DAYS}
               >
                 {days === API_TOKEN_DEFAULT_TTL_DAYS

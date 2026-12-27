@@ -54,9 +54,9 @@ const registerTokenRoutes = (
         tokenName: rawName,
         error: API_TOKEN_NAME_ERROR,
       });
-    // The field is absent when the form (or a crafted POST) carries no
-    // duration: that keeps the default lifetime rather than minting
-    // nothing. Anything present must be one of the ladder's day counts.
+    // fieldString is "" when the field is absent: an empty or missing
+    // duration keeps the default lifetime, anything present must be one
+    // of the ladder's day counts.
     const rawTtl = fieldString(body, "duration");
     const ttlDays = rawTtl === "" ? undefined : ApiTokenTtlDays(Number(rawTtl));
     if (ttlDays instanceof type.errors)

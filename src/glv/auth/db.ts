@@ -328,20 +328,18 @@ const consumeEnrollmentToken = (
 // token bytes are ever compared.
 //
 // The lifetime is owner-chosen at mint time (the /auth/tokens page's
-// duration select), from this ladder. The default stays the original
-// fixed 1-day TTL, and there is deliberately no "never expires" rung —
-// every token must die on its own, the same property the session
-// max-lifetime ceiling enforces for cookies.
-const ApiTokenTtlDays = type("1 | 7 | 30 | 90");
+// duration select) from this one ladder: the select's options and the
+// validator below both derive from it, so they cannot drift. The
+// default stays the original fixed 1-day TTL, and there is deliberately
+// no "never expires" rung — every token must die on its own, the same
+// property the session max-lifetime ceiling enforces for cookies.
+const API_TOKEN_TTL_DAYS = [1, 7, 30, 90] as const;
+
+const ApiTokenTtlDays = type.enumerated(...API_TOKEN_TTL_DAYS);
 
 type ApiTokenTtlDays = typeof ApiTokenTtlDays.infer;
 
 const API_TOKEN_DEFAULT_TTL_DAYS: ApiTokenTtlDays = 1;
-
-// The duration select's options. Typed against the union above, so a
-// rung added here without the schema — or dropped from either — fails
-// the type-check.
-const API_TOKEN_TTL_DAYS: readonly ApiTokenTtlDays[] = [1, 7, 30, 90];
 
 const API_TOKEN_TTL_ERROR = "Token duration must be 1, 7, 30, or 90 days.";
 

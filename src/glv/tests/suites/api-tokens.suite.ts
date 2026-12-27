@@ -64,6 +64,14 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
     }
   };
 
+  // A token's expires_at as epoch ms; SQLite stores it as UTC
+  // "YYYY-MM-DD HH:MM:SS".
+  const tokenExpiryMs = (name: string): number => {
+    const row = tokenRow(name);
+    expect(row).toBeDefined();
+    return Date.parse(`${row?.expires_at.replaceAll(" ", "T")}Z`);
+  };
+
   // Reads the first complete SSE frame off a raw request whose only
   // credential is the bearer header (no session cookie).
   const readFirstSseFrame = async (
@@ -240,16 +248,11 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
         body: new URLSearchParams({ name: "suite-default-ttl" }),
       });
       expect(res.status).toBe(200);
-      const row = tokenRow("suite-default-ttl");
-      expect(row).toBeDefined();
-      // SQLite stores expires_at as UTC "YYYY-MM-DD HH:MM:SS".
-      const expiresAtMs = Date.parse(
-        `${row?.expires_at.replaceAll(" ", "T")}Z`,
-      );
-      const ttlMs = 24 * 60 * 60 * 1000;
-      const slackMs = 60_000;
       // Exactly one day out, ±1 min of clock slack — would catch the
       // old 30-day default or any silent widening past a day.
+      const ttlMs = 24 * 60 * 60 * 1000;
+      const slackMs = 60_000;
+      const expiresAtMs = tokenExpiryMs("suite-default-ttl");
       expect(expiresAtMs - mintedAt).toBeGreaterThanOrEqual(ttlMs - slackMs);
       expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(ttlMs + slackMs);
     });
@@ -261,14 +264,10 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
         body: new URLSearchParams({ name: "suite-ttl-30", duration: "30" }),
       });
       expect(res.status).toBe(200);
-      const row = tokenRow("suite-ttl-30");
-      expect(row).toBeDefined();
-      const expiresAtMs = Date.parse(
-        `${row?.expires_at.replaceAll(" ", "T")}Z`,
-      );
+      // Thirty days out, not a silently clamped-back one day.
       const ttlMs = 30 * 24 * 60 * 60 * 1000;
       const slackMs = 60_000;
-      // Thirty days out, not a silently clamped-back one day.
+      const expiresAtMs = tokenExpiryMs("suite-ttl-30");
       expect(expiresAtMs - mintedAt).toBeGreaterThanOrEqual(ttlMs - slackMs);
       expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(ttlMs + slackMs);
     });
@@ -292,17 +291,13 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
           .selectOption("7");
         await page.locator("form.token-create-form button").click();
         await page.locator(".token-value").waitFor();
-        const row = tokenRow("browser-week");
-        expect(row).toBeDefined();
-        const expiresAtMs = Date.parse(
-          `${row?.expires_at.replaceAll(" ", "T")}Z`,
-        );
         const ttlMs = 7 * 24 * 60 * 60 * 1000;
         const slackMs = 60_000;
-        expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(ttlMs + slackMs);
+        const expiresAtMs = tokenExpiryMs("browser-week");
         expect(expiresAtMs - Date.now()).toBeGreaterThanOrEqual(
           ttlMs - slackMs,
         );
+        expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(ttlMs + slackMs);
       });
     });
 
