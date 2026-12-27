@@ -599,15 +599,15 @@ const parseEnumParam = (
 
 // The raw parameter values both surfaces read from, keyed as the wire
 // spells them: HTTP query strings (always strings) and MCP tool arguments
-// (JSON, so limit/offset may arrive as numbers). The parsers above take
-// either.
+// (JSON, so limit/offset may arrive as numbers). Each parameter may be
+// absent; the parsers above take either.
 type ListQueryValues = {
-  readonly limit: unknown;
-  readonly offset: unknown;
-  readonly working_dir: unknown;
-  readonly agent: unknown;
-  readonly active: unknown;
-  readonly parent_session: unknown;
+  readonly limit?: unknown;
+  readonly offset?: unknown;
+  readonly working_dir?: unknown;
+  readonly agent?: unknown;
+  readonly active?: unknown;
+  readonly parent_session?: unknown;
 };
 
 // The listing window and filters: the defaults keep the sidebar's
@@ -709,10 +709,10 @@ type DetailQuery =
 
 // The detail windows both surfaces read from (see ListQueryValues).
 type DetailQueryValues = {
-  readonly fields: unknown;
-  readonly after: unknown;
-  readonly head: unknown;
-  readonly last: unknown;
+  readonly fields?: unknown;
+  readonly after?: unknown;
+  readonly head?: unknown;
+  readonly last?: unknown;
 };
 
 const detailQueryFromValues = (values: DetailQueryValues): DetailQuery => {
@@ -1593,7 +1593,6 @@ export {
   ApiListQuery,
   type ApiSessionData,
   ApiStartSessionForm,
-  type DetailQuery,
   type DetailWindow,
   detailQueryFromValues,
   listQueryFromValues,

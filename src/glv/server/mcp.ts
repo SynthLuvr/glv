@@ -31,28 +31,23 @@ import {
 
 // The Model Context Protocol surface for non-browser agents (goose,
 // Claude Desktop, Claude Code): session browsing, run control, and the
-// live snapshot as MCP tools over Streamable HTTP, mounted inside the
-// existing Fastify app (ADR 0011).
-//
-// The tool inputs are the SAME ArkType schemas the HTTP API validates
-// against (api-schema.ts), handed to the SDK directly: ArkType 3
-// implements Standard Schema with JSON Schema conversion, so
-// `tools/list` publishes exactly the JSON Schema the /api/openapi.json
-// document derives from, and `tools/call` validates through
-// `~standard.validate` — the MCP contract cannot drift from the HTTP
-// contract because it is the same contract.
-//
+// live snapshot as MCP tools over stateless Streamable HTTP, mounted
+// inside the existing Fastify app (ADR 0011). Tool inputs are the same
+// ArkType schemas the HTTP API validates against (api-schema.ts) —
+// ArkType implements Standard Schema with JSON Schema conversion, so
+// tools/list publishes exactly the schemas /api/openapi.json derives
+// from and the MCP contract cannot drift from the HTTP contract.
 // Handlers call the operation and projection layers directly — the same
 // functions the HTTP routes call — never themselves over HTTP.
 
-// The endpoint path. Distinct from /api/* (that prefix stays the REST
-// surface), but gated the same way: authMiddleware extends its JSON-401
-// dialect to this path, and the bearer is the only credential it
-// accepts — an MCP client always has the token, and rejecting session
-// cookies here keeps the app's no-CSRF-cookie-write rule intact.
+// Distinct from /api/* (that prefix stays the REST surface), but gated
+// the same way: authMiddleware extends its JSON-401 dialect to this
+// path, and the bearer is the only credential it accepts — an MCP
+// client always has the token, and rejecting session cookies here
+// keeps the app's no-CSRF-cookie-write rule intact.
 const MCP_PATH = "/glv/mcp";
 
-// Server identity advertised in the initialize handshake. The product
+// Server identity advertised in the initialize handshake: the product
 // version, matching package.json (the OpenAPI document's 1.0.0 is the
 // API surface's own version, not the app's).
 const MCP_SERVER_INFO: Implementation = { name: "glv", version: "0.1.0" };
@@ -79,6 +74,22 @@ const toolError = (message: string): CallToolResult => ({
   isError: true,
 });
 
+// The {id, status} answer the three run-launching tools share — the
+// operation outcome exactly as the matching POST endpoint spells it;
+// a failure answers with the route's own error wording.
+type RunLaunchOutcome =
+  | {
+      readonly ok: true;
+      readonly sessionId: string;
+      readonly runStatus: string;
+    }
+  | { readonly ok: false; readonly error: string };
+
+const runLaunchJson = (outcome: RunLaunchOutcome): CallToolResult =>
+  outcome.ok
+    ? toolJson({ id: outcome.sessionId, status: outcome.runStatus })
+    : toolError(outcome.error);
+
 // The JSON-RPC envelope for HTTP-level refusals that carry no request id
 // (wrong media type, malformed JSON, unsupported methods).
 const jsonRpcHttpError = (
@@ -95,7 +106,7 @@ const jsonRpcHttpError = (
 
 // Content-Type essence (parameters stripped), lowercased — what the
 // transport dispatch needs to know, not which charset a client claimed.
-const jsonContentType = (request: FastifyRequest): boolean => {
+const isJsonContentType = (request: FastifyRequest): boolean => {
   const raw = headerValue(request.headers["content-type"]);
   const essence = (raw?.split(";")[0] ?? "").trim().toLowerCase();
   return essence === "application/json";
@@ -129,14 +140,7 @@ const createGlvMcpServer = (
     },
     (args) => {
       const query = listQueryFromValues(
-        {
-          limit: args.limit,
-          offset: args.offset,
-          working_dir: args.working_dir,
-          agent: args.agent,
-          active: args.active,
-          parent_session: args.parent_session,
-        },
+        args,
         VIEWER_FILTER.limit,
         servedAgents,
       );
@@ -162,12 +166,7 @@ const createGlvMcpServer = (
     (args) => {
       // The window is validated before the session is looked up so a
       // malformed window reads as a client error either way.
-      const query = detailQueryFromValues({
-        fields: args.fields,
-        after: args.after,
-        head: args.head,
-        last: args.last,
-      });
+      const query = detailQueryFromValues(args);
       if (!query.ok) return toolError(query.error);
       const read = readApiSession(ctx, args.id, query);
       if (!read.ok) return toolError(read.error);
@@ -188,11 +187,7 @@ const createGlvMcpServer = (
         "session at creation; parent_session links it under an orchestrator.",
       inputSchema: ApiStartSessionForm,
     },
-    async (args) => {
-      const result = await ops.startSession({ ...args });
-      if (!result.ok) return toolError(result.error);
-      return toolJson({ id: result.sessionId, status: result.runStatus });
-    },
+    async (args) => runLaunchJson(await ops.startSession(args)),
   );
 
   server.registerTool(
@@ -205,11 +200,7 @@ const createGlvMcpServer = (
         'otherwise it starts at once ("started").',
       inputSchema: type({ id: "string" }).and(ApiFollowUpForm),
     },
-    async (args) => {
-      const result = await ops.queueFollowUp(args.id, { ...args });
-      if (!result.ok) return toolError(result.error);
-      return toolJson({ id: result.sessionId, status: result.runStatus });
-    },
+    async (args) => runLaunchJson(await ops.queueFollowUp(args.id, args)),
   );
 
   server.registerTool(
@@ -224,8 +215,9 @@ const createGlvMcpServer = (
     },
     (args) => {
       const result = ops.stopSession(args.id);
-      if (!result.ok) return toolError(result.error);
-      return toolJson({ id: result.sessionId, status: "stopped" });
+      return result.ok
+        ? toolJson({ id: result.sessionId, status: "stopped" })
+        : toolError(result.error);
     },
   );
 
@@ -242,11 +234,7 @@ const createGlvMcpServer = (
         'prompt rode along, else "started" | "queued".',
       inputSchema: type({ id: "string" }).and(ApiForkForm),
     },
-    async (args) => {
-      const result = await ops.forkSession(args.id, { ...args });
-      if (!result.ok) return toolError(result.error);
-      return toolJson({ id: result.sessionId, status: result.runStatus });
-    },
+    async (args) => runLaunchJson(await ops.forkSession(args.id, args)),
   );
 
   server.registerTool(
@@ -282,12 +270,69 @@ const createGlvMcpServer = (
   return server;
 };
 
+// The JSON-RPC body arrives as the raw string — the app's content-type
+// parser hands application/json through unparsed (the auth endpoints
+// parse leniently the same way) — so it is parsed here and handed to
+// the transport pre-parsed; the transport's own stream was already
+// consumed by Fastify.
+type ParsedJsonRpcBody =
+  | { readonly ok: true; readonly message: unknown }
+  | { readonly ok: false; readonly error: string };
+
+const parseJsonRpcBody = (body: unknown): ParsedJsonRpcBody => {
+  try {
+    if (typeof body !== "string") throw new Error("Request body required.");
+    return { ok: true, message: JSON.parse(body) };
+  } catch (err) {
+    return { ok: false, error: `Invalid JSON: ${errorMessage(err)}.` };
+  }
+};
+
+// One stateless JSON-RPC answer: a fresh server + transport per POST
+// (no session registry to own, restart-safe, nothing to clean up
+// between clients), the answer written by the transport onto the raw
+// reply — Fastify is hijacked for the POST, so it never touches the
+// response after the handler returns.
+const answerJsonRpc = async (
+  ctx: ServerContext,
+  ops: SessionOperations,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  message: unknown,
+): Promise<void> => {
+  const server = createGlvMcpServer(ctx, ops);
+  const transport = new NodeStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    // Tools answer small JSON payloads; answering application/json
+    // deterministically (never an SSE stream) keeps the endpoint
+    // trivially proxyable and the answers byte-comparable with the
+    // matching /api bodies.
+    enableJsonResponse: true,
+  });
+  // The socket closes when the JSON answer has flushed (and, for a
+  // hung-up client, before that) — either way this per-request pair
+  // has nothing left to own.
+  reply.raw.on("close", () => {
+    void transport.close().catch(() => undefined);
+    void server.close().catch(() => undefined);
+  });
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(request.raw, reply.raw, message);
+  } catch (err) {
+    if (!reply.raw.headersSent)
+      jsonRpcHttpError(
+        reply.raw,
+        500,
+        INTERNAL_ERROR,
+        errorMessage(err) || "MCP request failed.",
+      );
+  }
+};
+
 // The Streamable HTTP endpoint: POST carries JSON-RPC; GET (the
 // server-initiated SSE channel) and DELETE (stateful session teardown)
-// have nothing to answer in stateless mode and say so with 405. The
-// response is written by the transport onto the raw reply — Fastify is
-// hijacked for the POST, so it never touches the response after the
-// handler returns.
+// have nothing to answer in stateless mode and say so with 405.
 const registerMcpRoutes = (
   app: FastifyInstance,
   ctx: ServerContext,
@@ -295,7 +340,7 @@ const registerMcpRoutes = (
 ): void => {
   app.post(MCP_PATH, async (request, reply) => {
     reply.hijack();
-    if (!jsonContentType(request)) {
+    if (!isJsonContentType(request)) {
       jsonRpcHttpError(
         reply.raw,
         415,
@@ -304,53 +349,12 @@ const registerMcpRoutes = (
       );
       return;
     }
-    // The app's content-type parser hands application/json through as
-    // the raw string (the auth endpoints parse leniently the same way),
-    // so the JSON-RPC body is parsed here and handed to the transport
-    // pre-parsed — its own stream was already consumed by Fastify.
-    const body: unknown = request.body;
-    let parsed: unknown;
-    try {
-      if (typeof body !== "string") throw new Error("Request body required.");
-      parsed = JSON.parse(body);
-    } catch (err) {
-      jsonRpcHttpError(
-        reply.raw,
-        400,
-        PARSE_ERROR,
-        `Invalid JSON: ${errorMessage(err)}.`,
-      );
+    const parsed = parseJsonRpcBody(request.body);
+    if (!parsed.ok) {
+      jsonRpcHttpError(reply.raw, 400, PARSE_ERROR, parsed.error);
       return;
     }
-
-    const server = createGlvMcpServer(ctx, ops);
-    const transport = new NodeStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      // Tools answer small JSON payloads; answering application/json
-      // deterministically (never an SSE stream) keeps the endpoint
-      // trivially proxyable and the answers byte-comparable with the
-      // matching /api bodies.
-      enableJsonResponse: true,
-    });
-    // The socket closes when the JSON answer has flushed (and, for a
-    // hung-up client, before that) — either way this per-request pair
-    // has nothing left to own.
-    reply.raw.on("close", () => {
-      void transport.close().catch(() => undefined);
-      void server.close().catch(() => undefined);
-    });
-    try {
-      await server.connect(transport);
-      await transport.handleRequest(request.raw, reply.raw, parsed);
-    } catch (err) {
-      if (!reply.raw.headersSent)
-        jsonRpcHttpError(
-          reply.raw,
-          500,
-          INTERNAL_ERROR,
-          errorMessage(err) || "MCP request failed.",
-        );
-    }
+    await answerJsonRpc(ctx, ops, request, reply, parsed.message);
   });
 
   const methodNotAllowed = (reply: FastifyReply): void => {
