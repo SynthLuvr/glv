@@ -47,10 +47,8 @@ jobs:
 
   # Test shards run in parallel with the build+lint job instead of
   # waiting on it: they install and build their own assets, and a broken
-  # build still fails the PR through its own job. Ubuntu only: with
-  # Windows out of CI, the win32 suite exclusion in vitest.config.ts
-  # never runs, so Windows-only regressions (#204, #207 were caught
-  # this way) can slip through again.
+  # build still fails the PR through its own job. Ubuntu only — Windows
+  # runs the same shard shape on windows-latest in windows.yml.
   test:
     timeout-minutes: 10
     runs-on: ubuntu-latest
