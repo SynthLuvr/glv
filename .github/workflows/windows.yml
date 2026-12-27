@@ -3,9 +3,9 @@
 # win32-only suite exclusions, and #204/#207 were Windows-only breaks
 # that only CI caught. Per-PR Windows CI was disabled in e7d15ab
 # (#271) — at ~2 merges/day it cost ~$98/mo — and the weekly schedule
-# run this file then carried caught breaks up to a week late (its last
-# two runs failed on the same startup-failure test). The platform
-# gates the merge again instead of auditing main afterwards;
+# this file carried then only caught breaks up to a week late (its
+# last two runs failed on the same startup-failure test), so Windows
+# gates the merge again instead of being audited on main afterwards.
 # workflow_dispatch stays for checking a branch before its PR opens.
 #
 # Job bodies mirror ci.yml: if you change the test invocation or cache
