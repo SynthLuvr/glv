@@ -25,6 +25,10 @@ import {
 // The verdict the settle path persists as the session's last run.
 type LastRun = { state: string; reason?: string; ended_at: string };
 
+// The watchdog diagnostic's needle. "2.5s" is the stall env's
+// GLV_STARTUP_TIMEOUT_MS from beforeAll.
+const WATCHDOG_DIAGNOSTIC = "produced no output within 2.5s";
+
 const runStartupFailureSuite = (fx: FlavorFixture): void => {
   let envCrash: IntegrationEnv;
   let envStall: IntegrationEnv;
@@ -109,29 +113,31 @@ const runStartupFailureSuite = (fx: FlavorFixture): void => {
     }
   };
 
+  // The message column of the session's stop-notice row, or a
+  // placeholder when there is no readable row.
+  const sidecarMessage = (db: DatabaseSync, id: string): string => {
+    const row = db
+      .prepare("SELECT message FROM stop_notices WHERE session_id = ?")
+      .get(fx.viewId(id)) as { message?: unknown } | undefined;
+    return typeof row?.message === "string"
+      ? row.message
+      : "no row for the session";
+  };
+
   // The stop-notice sidecar row as text, read straight from the
   // harness-owned file behind the server's back (read-only — serve
   // owns writes). Never throws: a diagnostic must not mask the
   // failure it explains.
   const sidecarRow = (e: IntegrationEnv, id: string): string => {
-    let db: DatabaseSync;
+    let db: DatabaseSync | undefined;
     try {
       db = new DatabaseSync(e.dbs.stopNoticesDb, { readOnly: true });
       db.exec("PRAGMA busy_timeout=5000");
-    } catch (err) {
-      return `unreadable: ${String(err)}`;
-    }
-    try {
-      const row = db
-        .prepare("SELECT message FROM stop_notices WHERE session_id = ?")
-        .get(fx.viewId(id)) as { message?: unknown } | undefined;
-      return typeof row?.message === "string"
-        ? row.message
-        : "no row for the session";
+      return sidecarMessage(db, id);
     } catch (err) {
       return `unreadable: ${String(err)}`;
     } finally {
-      db.close();
+      db?.close();
     }
   };
 
@@ -177,6 +183,41 @@ const runStartupFailureSuite = (fx: FlavorFixture): void => {
             `seen: ${JSON.stringify(lastRun ?? null)}`,
         );
       await delay(200);
+    }
+  };
+
+  // The failure report for a post-restart miss, one line per layer:
+  // the API's verdict, the sidecar row, and the page poll's own
+  // record, all read from the restarted server. A miss must pinpoint
+  // the layer instead of truncating the page's <head>.
+  const restartMissReport = async (
+    e: IntegrationEnv,
+    id: string,
+    poll: unknown,
+  ): Promise<string> => {
+    const verdict = await lastRunOf(e, id).catch(
+      (reason: unknown): string => `unreadable: ${String(reason)}`,
+    );
+    return (
+      "the restarted serve never rendered the watchdog diagnostic\n" +
+      `api last_run: ${JSON.stringify(verdict)}\n` +
+      `sidecar row: ${sidecarRow(e, id)}\n` +
+      `page poll: ${String(poll)}`
+    );
+  };
+
+  // The restarted server's page once the watchdog diagnostic renders,
+  // on a generous budget: Windows CI has missed it twice on a fresh
+  // boot the pre-restart checks had just proven on disk — once as a
+  // single fetch, once through the 15 s poll #421 added.
+  const waitForRestartedDiagnostic = async (
+    e: IntegrationEnv,
+    id: string,
+  ): Promise<string> => {
+    try {
+      return await waitForPageText(e, id, WATCHDOG_DIAGNOSTIC, 30000);
+    } catch (poll) {
+      throw new Error(await restartMissReport(e, id, poll));
     }
   };
 
@@ -303,41 +344,13 @@ const runStartupFailureSuite = (fx: FlavorFixture): void => {
     }, 45000);
 
     it("keeps the watchdog diagnostic across a restart", async () => {
-      // Safe to restart: the previous test waited out the settle, so
-      // the diagnostic is already on disk — checked against the
-      // sidecar file itself rather than the API's read of it, so a
-      // lost write fails here at the write stage instead of
+      // Safe to restart: the previous test waited out the settle. The
+      // disk proof is the sidecar file itself, not the API's read of
+      // it — a lost write fails here, at the write stage, instead of
       // disguising itself below as a render miss.
-      expect(sidecarRow(envStall, "stall-1")).toContain(
-        "produced no output within 2.5s",
-      );
+      expect(sidecarRow(envStall, "stall-1")).toContain(WATCHDOG_DIAGNOSTIC);
       await envStall.restart();
-      // The weekly Windows run has twice now missed the diagnostic on
-      // a fresh boot the pre-restart checks had just read back from
-      // disk — once as a single fetch, once through the 15 s poll
-      // #421 added — so the poll budget is generous, and a miss
-      // reports every layer at once: the API's verdict, the sidecar
-      // row, and the page poll's own record, all from the restarted
-      // server's view.
-      let after: string;
-      try {
-        after = await waitForPageText(
-          envStall,
-          "stall-1",
-          "produced no output within 2.5s",
-          30000,
-        );
-      } catch (err) {
-        const verdict = await lastRunOf(envStall, "stall-1").catch(
-          (reason: unknown): string => `unreadable: ${String(reason)}`,
-        );
-        throw new Error(
-          "the restarted serve never rendered the watchdog diagnostic\n" +
-            `api last_run: ${JSON.stringify(verdict)}\n` +
-            `sidecar row: ${sidecarRow(envStall, "stall-1")}\n` +
-            `page poll: ${String(err)}`,
-        );
-      }
+      const after = await waitForRestartedDiagnostic(envStall, "stall-1");
       expect(after).toContain("was killed");
     }, 60000);
   });
