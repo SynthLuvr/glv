@@ -323,10 +323,25 @@ const consumeEnrollmentToken = (
 
 // API tokens are bearer credentials minted by the owner for
 // non-browser clients (curl, CI). Unlike sessions, only the SHA-256
-// hash is stored — a fixed 1-day TTL caps how long a leaked token
+// hash is stored — a bounded lifetime caps how long a leaked token
 // works — so the lookup is a primary-key hit on that hash and no
 // token bytes are ever compared.
-const API_TOKEN_TTL_SECONDS = 24 * 60 * 60;
+//
+// The lifetime is owner-chosen at mint time (the /auth/tokens page's
+// duration select) from this one ladder: the select's options and the
+// validator below both derive from it, so they cannot drift. The
+// default stays the original fixed 1-day TTL, and there is deliberately
+// no "never expires" rung — every token must die on its own, the same
+// property the session max-lifetime ceiling enforces for cookies.
+const API_TOKEN_TTL_DAYS = [1, 7, 30, 90] as const;
+
+const ApiTokenTtlDays = type.enumerated(...API_TOKEN_TTL_DAYS);
+
+type ApiTokenTtlDays = typeof ApiTokenTtlDays.infer;
+
+const API_TOKEN_DEFAULT_TTL_DAYS: ApiTokenTtlDays = 1;
+
+const API_TOKEN_TTL_ERROR = "Token duration must be 1, 7, 30, or 90 days.";
 
 const API_TOKEN_PREFIX = "glv_at_";
 
@@ -383,6 +398,7 @@ const createApiToken = (
   db: DatabaseSync,
   userId: string,
   name: string,
+  ttlDays: ApiTokenTtlDays = API_TOKEN_DEFAULT_TTL_DAYS,
 ): string => {
   // Tokens are otherwise only removed on revoke, so purge expired rows
   // here to keep the table from growing without bound (as sessions do).
@@ -393,7 +409,7 @@ const createApiToken = (
   db.prepare(
     `INSERT INTO api_tokens (id, user_id, name, expires_at)
        VALUES (?, ?, ?, datetime('now', ?))`,
-  ).run(tokenHash(token), userId, name, `+${API_TOKEN_TTL_SECONDS} seconds`);
+  ).run(tokenHash(token), userId, name, `+${ttlDays} days`);
   return token;
 };
 
@@ -421,8 +437,12 @@ const revokeApiToken = (db: DatabaseSync, id: string): void => {
 
 export type { ApiTokenSummary, CredentialSummary, NewCredential };
 export {
+  API_TOKEN_DEFAULT_TTL_DAYS,
   API_TOKEN_NAME_ERROR,
+  API_TOKEN_TTL_DAYS,
+  API_TOKEN_TTL_ERROR,
   ApiTokenName,
+  ApiTokenTtlDays,
   addCredential,
   apiTokenValid,
   consumeEnrollmentToken,

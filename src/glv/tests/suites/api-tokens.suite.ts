@@ -64,6 +64,14 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
     }
   };
 
+  // A token's expires_at as epoch ms; SQLite stores it as UTC
+  // "YYYY-MM-DD HH:MM:SS".
+  const tokenExpiryMs = (name: string): number => {
+    const row = tokenRow(name);
+    expect(row).toBeDefined();
+    return Date.parse(`${row?.expires_at.replaceAll(" ", "T")}Z`);
+  };
+
   // Reads the first complete SSE frame off a raw request whose only
   // credential is the bearer header (no session cookie).
   const readFirstSseFrame = async (
@@ -240,18 +248,57 @@ const runApiTokensSuite = (fx: FlavorFixture): void => {
         body: new URLSearchParams({ name: "suite-default-ttl" }),
       });
       expect(res.status).toBe(200);
-      const row = tokenRow("suite-default-ttl");
-      expect(row).toBeDefined();
-      // SQLite stores expires_at as UTC "YYYY-MM-DD HH:MM:SS".
-      const expiresAtMs = Date.parse(
-        `${row?.expires_at.replaceAll(" ", "T")}Z`,
-      );
-      const ttlMs = 24 * 60 * 60 * 1000;
-      const slackMs = 60_000;
       // Exactly one day out, ±1 min of clock slack — would catch the
       // old 30-day default or any silent widening past a day.
+      const ttlMs = 24 * 60 * 60 * 1000;
+      const slackMs = 60_000;
+      const expiresAtMs = tokenExpiryMs("suite-default-ttl");
       expect(expiresAtMs - mintedAt).toBeGreaterThanOrEqual(ttlMs - slackMs);
       expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(ttlMs + slackMs);
+    });
+
+    it("honors a chosen duration", async () => {
+      const mintedAt = Date.now();
+      const res = await authedFetch(env, "/auth/tokens", {
+        method: "POST",
+        body: new URLSearchParams({ name: "suite-ttl-30", duration: "30" }),
+      });
+      expect(res.status).toBe(200);
+      // Thirty days out, not a silently clamped-back one day.
+      const ttlMs = 30 * 24 * 60 * 60 * 1000;
+      const slackMs = 60_000;
+      const expiresAtMs = tokenExpiryMs("suite-ttl-30");
+      expect(expiresAtMs - mintedAt).toBeGreaterThanOrEqual(ttlMs - slackMs);
+      expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(ttlMs + slackMs);
+    });
+
+    it("rejects a duration outside the ladder without minting", async () => {
+      const res = await authedFetch(env, "/auth/tokens", {
+        method: "POST",
+        body: new URLSearchParams({ name: "suite-ttl-bad", duration: "365" }),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("1, 7, 30, or 90");
+      expect(tokenRow("suite-ttl-bad")).toBeUndefined();
+    });
+
+    it("mints with a duration picked in the browser select", async () => {
+      await withPage(env.context, async (page) => {
+        await page.goto(`${env.baseUrl}/auth/tokens`);
+        await page.locator('input[name="name"]').fill("browser-week");
+        await page
+          .locator("form.token-create-form select[name=duration]")
+          .selectOption("7");
+        await page.locator("form.token-create-form button").click();
+        await page.locator(".token-value").waitFor();
+        const ttlMs = 7 * 24 * 60 * 60 * 1000;
+        const slackMs = 60_000;
+        const expiresAtMs = tokenExpiryMs("browser-week");
+        expect(expiresAtMs - Date.now()).toBeGreaterThanOrEqual(
+          ttlMs - slackMs,
+        );
+        expect(expiresAtMs - Date.now()).toBeLessThanOrEqual(ttlMs + slackMs);
+      });
     });
 
     it("mints a token in the browser, uses it, and revokes it", async () => {
