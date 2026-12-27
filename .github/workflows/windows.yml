@@ -1,9 +1,12 @@
-# Weekly Windows safety net. Per-PR Windows CI was disabled in e7d15ab
-# (#271) — at ~2 merges/day it cost ~$98/mo. But Windows is a real
-# target: vitest.config.ts carries win32-only suite exclusions, and
-# #204/#207 were Windows-only breaks that only CI caught. This runs the
-# full matrix once a week against main and can be dispatched manually
-# before a risky merge.
+# Windows runs on every pull request, gating merges alongside ci.yml's
+# Ubuntu jobs. Windows is a real target: vitest.config.ts carries
+# win32-only suite exclusions, and #204/#207 were Windows-only breaks
+# that only CI caught. Per-PR Windows CI was disabled in e7d15ab
+# (#271) — at ~2 merges/day it cost ~$98/mo — and the weekly schedule
+# this file carried then only caught breaks up to a week late (its
+# last two runs failed on the same startup-failure test), so Windows
+# gates the merge again instead of being audited on main afterwards.
+# workflow_dispatch stays for checking a branch before its PR opens.
 #
 # Job bodies mirror ci.yml: if you change the test invocation or cache
 # strategy there, change them here too. Two deliberate divergences,
@@ -12,13 +15,16 @@
 # timeout is 25 minutes, and vitest.config.ts caps Windows CI at two
 # concurrent files — four-way concurrency starved the runners into
 # multi-second request stalls and failed the weekly run outright.
-name: Windows CI (weekly)
+name: Windows CI
 
 on:
-  schedule:
-    # Sundays 04:23 UTC — off-peak, off the top of the hour. Runs
-    # against the default branch (main).
-    - cron: "23 4 * * 0"
+  pull_request:
+    # Prose-only changes can't fail the build — same skip list as
+    # ci.yml, so the Windows jobs don't boot for them either.
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "pr-shots/**"
   workflow_dispatch:
 
 concurrency:
