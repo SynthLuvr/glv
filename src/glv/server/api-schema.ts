@@ -247,6 +247,16 @@ const toApiMessage = (row: MessageRow): ParsedMessage => ({
   timestamp: toApiTimestamp(row.timestamp),
 });
 
+type ApiMessageData = ReturnType<typeof toApiMessage>;
+
+// The body GET /api/sessions/:id (and the MCP get_session tool) answers
+// with: the session row plus either the transcript window (the default
+// read) or the transcript's length (fields=meta, the cheap liveness
+// poll's integer to compare across ticks).
+type ApiDetailBody =
+  | { readonly session: ApiSessionData; readonly messages: ApiMessageData[] }
+  | { readonly session: ApiSessionData; readonly message_count: number };
+
 // The body GET /api/sessions/:id/wait answers with (#341): the run's
 // status — a terminal state or idle when the wait resolved (200), the
 // live queued/running state when the caller's deadline hit first (202) —
@@ -535,98 +545,140 @@ type ListQuery =
   | ParsedListQuery
   | { readonly ok: false; readonly error: string };
 
-// The wording every rejected query parameter answers with: the name it
-// arrived under and ArkType's own summary of what failed.
-const invalidQueryParameter = (key: string, errors: ArkErrors): string =>
-  `Invalid "${key}" query parameter: ${errors.summary}.`;
+// The wording every rejected parameter answers with: the name it arrived
+// under and ArkType's own summary of what failed. "Parameter" covers both
+// surfaces that read through these parsers — an HTTP query string and an
+// MCP tool argument.
+const invalidParameter = (key: string, errors: ArkErrors): string =>
+  `Invalid "${key}" parameter: ${errors.summary}.`;
 
-// Query strings arrive as strings; parse each to a number and let the
-// ArkType bounds decide. Absent (or empty) parameters read as absent.
-const parseNumberQuery = (
-  request: FastifyRequest,
+// One raw parameter value as the JSON surfaces spell it: a query string
+// arrives as a string, an MCP tool argument as the JSON the client sent.
+// Every check runs an ArkType shape, so both surfaces answer identical
+// verdicts; absent (or empty-string) reads as absent.
+type ParamCheck<T> =
+  | { readonly ok: true; readonly value: T | undefined }
+  | { readonly ok: false; readonly error: string };
+
+const parseNumberParam = (
   key: string,
+  raw: unknown,
   bounds: Type<number>,
-):
-  | { readonly ok: true; readonly value: number | undefined }
-  | { readonly ok: false; readonly error: string } => {
-  const raw = queryValue(request, key);
+): ParamCheck<number> => {
   if (raw === undefined || raw === "") return { ok: true, value: undefined };
-  const checked = bounds(Number(raw));
+  const checked = bounds(typeof raw === "number" ? raw : Number(raw));
   if (checked instanceof ArkErrors)
-    return { ok: false, error: invalidQueryParameter(key, checked) };
+    return { ok: false, error: invalidParameter(key, checked) };
   return { ok: true, value: checked };
 };
 
-// A string parameter with no shape to check beyond presence; absent (or
-// empty) reads as absent. The listing's string filters share it.
-const parseStringQuery = (
-  request: FastifyRequest,
-  key: string,
-): string | undefined => {
-  const raw = queryValue(request, key);
-  return raw === "" ? undefined : raw;
+// A string parameter with no shape to check beyond presence (working_dir
+// accepts any non-empty string as a prefix).
+const PlainString = type("string");
+
+const parseStringParam = (key: string, raw: unknown): ParamCheck<string> => {
+  if (raw === undefined || raw === "") return { ok: true, value: undefined };
+  const checked = PlainString(raw);
+  if (checked instanceof ArkErrors)
+    return { ok: false, error: invalidParameter(key, checked) };
+  return { ok: true, value: checked };
 };
 
-// A string parameter validated against a literal union — the string
-// counterpart of parseNumberQuery: absent (or empty) reads as absent,
-// anything outside the union is a client error naming the parameter.
-const parseEnumQuery = (
-  request: FastifyRequest,
+// A string parameter validated against a literal union.
+const parseEnumParam = (
   key: string,
+  raw: unknown,
   shape: Type<string>,
-):
-  | { readonly ok: true; readonly value: string | undefined }
-  | { readonly ok: false; readonly error: string } => {
-  const raw = parseStringQuery(request, key);
-  if (raw === undefined) return { ok: true, value: undefined };
+): ParamCheck<string> => {
+  if (raw === undefined || raw === "") return { ok: true, value: undefined };
   const checked = shape(raw);
   if (checked instanceof ArkErrors)
-    return { ok: false, error: invalidQueryParameter(key, checked) };
+    return { ok: false, error: invalidParameter(key, checked) };
   return { ok: true, value: checked };
+};
+
+// The raw parameter values both surfaces read from, keyed as the wire
+// spells them: HTTP query strings (always strings) and MCP tool arguments
+// (JSON, so limit/offset may arrive as numbers). Each parameter may be
+// absent; the parsers above take either.
+type ListQueryValues = {
+  readonly limit?: unknown;
+  readonly offset?: unknown;
+  readonly working_dir?: unknown;
+  readonly agent?: unknown;
+  readonly active?: unknown;
+  readonly parent_session?: unknown;
 };
 
 // The listing window and filters: the defaults keep the sidebar's
 // VIEWER_FILTER window when no parameter arrives. The agent filter is
 // validated against the agents this server serves, so a typo answers a
 // client error naming the choices rather than a silently empty list.
-const parseListQuery = (
-  request: FastifyRequest,
+const listQueryFromValues = (
+  values: ListQueryValues,
   defaultLimit: number,
   servedAgents: readonly string[],
 ): ListQuery => {
-  const limit = parseNumberQuery(request, "limit", ListLimit);
+  const limit = parseNumberParam("limit", values.limit, ListLimit);
   if (!limit.ok) return limit;
-  const offset = parseNumberQuery(request, "offset", ListOffset);
+  const offset = parseNumberParam("offset", values.offset, ListOffset);
   if (!offset.ok) return offset;
-  const active = parseEnumQuery(request, "active", ApiListActive);
+  const active = parseEnumParam("active", values.active, ApiListActive);
   if (!active.ok) return active;
-  const agent = parseStringQuery(request, "agent");
-  if (agent !== undefined && !servedAgents.includes(agent))
+  const agent = parseStringParam("agent", values.agent);
+  if (!agent.ok) return agent;
+  if (agent.value !== undefined && !servedAgents.includes(agent.value))
     return {
       ok: false,
       error:
-        `Invalid "agent" query parameter: must be one of the served ` +
-        `agents (${servedAgents.join(", ")}).`,
+        `Invalid "agent" parameter: must be one of the served agents ` +
+        `(${servedAgents.join(", ")}).`,
     };
-  // working_dir needs no validation — any non-empty string is a prefix —
-  // but trailing separators are trimmed so "/repo/" filters exactly
-  // like "/repo". A value of pure separators ("/", "\\") trims to the
-  // empty prefix, which sits under every path.
-  const rawWorkingDir = parseStringQuery(request, "working_dir");
+  // working_dir needs no validation beyond being a string — any
+  // non-empty string is a prefix — but trailing separators are trimmed
+  // so "/repo/" filters exactly like "/repo". A value of pure separators
+  // ("/", "\\") trims to the empty prefix, which sits under every path.
+  const workingDir = parseStringParam("working_dir", values.working_dir);
+  if (!workingDir.ok) return workingDir;
   const workingDirPrefix =
-    rawWorkingDir === undefined
+    workingDir.value === undefined
       ? undefined
-      : rawWorkingDir.replace(/[\\/]+$/, "");
+      : workingDir.value.replace(/[\\/]+$/, "");
+  const parentSession = parseStringParam(
+    "parent_session",
+    values.parent_session,
+  );
+  if (!parentSession.ok) return parentSession;
   return {
     ok: true,
     limit: limit.value ?? defaultLimit,
     offset: offset.value ?? 0,
-    agent,
+    agent: agent.value,
     workingDirPrefix,
     active: active.value === "true",
-    parentSession: parseStringQuery(request, "parent_session"),
+    parentSession: parentSession.value,
   };
 };
+
+// The HTTP adapter: Fastify's query parser yields strings (repeated keys
+// become string arrays; queryValue takes the first).
+const parseListQuery = (
+  request: FastifyRequest,
+  defaultLimit: number,
+  servedAgents: readonly string[],
+): ListQuery =>
+  listQueryFromValues(
+    {
+      limit: queryValue(request, "limit"),
+      offset: queryValue(request, "offset"),
+      working_dir: queryValue(request, "working_dir"),
+      agent: queryValue(request, "agent"),
+      active: queryValue(request, "active"),
+      parent_session: queryValue(request, "parent_session"),
+    },
+    defaultLimit,
+    servedAgents,
+  );
 
 // The detail read's parsed windows. `after` is the transcript index to
 // start from — the count of messages the caller already holds, the same
@@ -644,20 +696,35 @@ type DetailWindow = {
   readonly last: number | undefined;
 };
 
+// The detail read's parsed query: either the ok shape (metaOnly plus the
+// window) or the error the caller answers with.
+type ParsedDetailQuery = {
+  readonly ok: true;
+  readonly metaOnly: boolean;
+} & DetailWindow;
+
 type DetailQuery =
-  | ({ readonly ok: true; readonly metaOnly: boolean } & DetailWindow)
+  | ParsedDetailQuery
   | { readonly ok: false; readonly error: string };
 
-// fields=meta: present reads as meta-only, absent (or empty) as the
-// default transcript read — anything but "meta" is a client error.
-const parseDetailQuery = (request: FastifyRequest): DetailQuery => {
-  const fields = parseEnumQuery(request, "fields", ApiDetailFields);
+// The detail windows both surfaces read from (see ListQueryValues).
+type DetailQueryValues = {
+  readonly fields?: unknown;
+  readonly after?: unknown;
+  readonly head?: unknown;
+  readonly last?: unknown;
+};
+
+const detailQueryFromValues = (values: DetailQueryValues): DetailQuery => {
+  // fields=meta: present reads as meta-only, absent (or empty) as the
+  // default transcript read — anything but "meta" is a client error.
+  const fields = parseEnumParam("fields", values.fields, ApiDetailFields);
   if (!fields.ok) return fields;
-  const after = parseNumberQuery(request, "after", ApiDetailWindow);
+  const after = parseNumberParam("after", values.after, ApiDetailWindow);
   if (!after.ok) return after;
-  const head = parseNumberQuery(request, "head", ApiDetailWindow);
+  const head = parseNumberParam("head", values.head, ApiDetailWindow);
   if (!head.ok) return head;
-  const last = parseNumberQuery(request, "last", ApiDetailWindow);
+  const last = parseNumberParam("last", values.last, ApiDetailWindow);
   if (!last.ok) return last;
   const windows = Object.entries({
     after: after.value,
@@ -689,6 +756,15 @@ const parseDetailQuery = (request: FastifyRequest): DetailQuery => {
   };
 };
 
+// The HTTP adapter (see parseListQuery).
+const parseDetailQuery = (request: FastifyRequest): DetailQuery =>
+  detailQueryFromValues({
+    fields: queryValue(request, "fields"),
+    after: queryValue(request, "after"),
+    head: queryValue(request, "head"),
+    last: queryValue(request, "last"),
+  });
+
 // The wait endpoint's deadline: absent (or empty) reads as the default;
 // -1 reads as Infinity, the deadline-free park (#382) the wait loop
 // honours by never letting its deadline lapse.
@@ -697,7 +773,11 @@ type WaitQuery =
   | { readonly ok: false; readonly error: string };
 
 const parseWaitQuery = (request: FastifyRequest): WaitQuery => {
-  const timeout = parseNumberQuery(request, "timeout", ApiWaitTimeout);
+  const timeout = parseNumberParam(
+    "timeout",
+    queryValue(request, "timeout"),
+    ApiWaitTimeout,
+  );
   if (!timeout.ok) return timeout;
   if (timeout.value === UNBOUNDED_TIMEOUT)
     return { ok: true, timeout: Number.POSITIVE_INFINITY };
@@ -1506,8 +1586,18 @@ const openApiDocument = (
 };
 
 export {
+  type ApiDetailBody,
+  ApiDetailQuery,
+  ApiFollowUpForm,
+  ApiForkForm,
+  ApiListQuery,
+  type ApiSessionData,
+  ApiStartSessionForm,
   type DetailWindow,
+  detailQueryFromValues,
+  listQueryFromValues,
   openApiDocument,
+  type ParsedDetailQuery,
   type ParsedListQuery,
   parseDetailQuery,
   parseListQuery,

@@ -993,6 +993,51 @@ behind the same auth as every other `/api` path. Destructive operations
 the browser; the saved-prompt library is written and read over JSON
 (below).
 
+### MCP (Model Context Protocol)
+
+The same surface an MCP-speaking agent already knows how to call:
+`glv serve` mounts a Streamable HTTP MCP server at **`/glv/mcp`** ([ADR
+0011](docs/decisions/0011-mcp-server-inside-glv-serve.md)), inside the
+existing process, behind the same API tokens. Point an MCP client that
+accepts a Streamable HTTP URL and a custom header at it:
+
+``` json
+{
+  "mcpServers": {
+    "glv": {
+      "type": "streamable-http",
+      "url": "http://localhost:3457/glv/mcp",
+      "headers": { "Authorization": "Bearer glv_at_…" }
+    }
+  }
+}
+```
+
+The endpoint is stateless (one JSON answer per POST, no session to keep
+alive) and answers 401 JSON, never a login redirect — the bearer is its
+only credential, exactly like the API writes.
+
+Eight tools in v1, read + lifecycle, all non-blocking (runs proceed in
+the background; poll instead of waiting):
+
+| Tool | Answers |
+|----|----|
+| `list_sessions` | the `/api/sessions` listing, with the same filters (`limit`, `offset`, `working_dir`, `agent`, `active`, `parent_session`) as JSON arguments |
+| `get_session` | a session row plus its transcript — `after`/`head`/`last` windows, or `fields: "meta"` for the row plus `message_count` (the cheap liveness poll) |
+| `start_session` | `{id, status}` where status is `started` or `queued`, immediately |
+| `queue_follow_up` | a follow-up prompt to an existing session (`queued` behind a live run) |
+| `stop_session` | stops the run; idempotent |
+| `fork_session` | a copy under a fresh id, optional `cutoff` (decimal string) and first `prompt` |
+| `list_models` | the model catalogue; each entry’s `pin` is what `start_session`’s `model` field accepts |
+| `server_status` | what is running or queued right now — id, name, status |
+
+Tool inputs are validated with the very ArkType schemas the HTTP API
+validates against — the JSON Schema an MCP client sees for a tool is the
+same document `/api/openapi.json` derives — and a failed tool call
+answers `isError: true` with the same `{error}` wording the matching
+route would send, so corrections learned from one surface apply on the
+other.
+
 ### Managing saved prompts over the API
 
 The prompt library is scriptable both ways — the same rows the browser
